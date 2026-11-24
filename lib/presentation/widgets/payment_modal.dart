@@ -1,0 +1,1029 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../data/models/order/order_detail.dart';
+import '../../data/repositories/voucher_repository.dart';
+
+/// Format angka ke Rupiah, contoh: 57750 -> "Rp 57.750"
+String formatRp(num value, {bool withPrefix = true}) {
+  final negative = value < 0;
+  final digits = value.abs().round().toString();
+  final buffer = StringBuffer();
+  for (int i = 0; i < digits.length; i++) {
+    if (i > 0 && (digits.length - i) % 3 == 0) buffer.write('.');
+    buffer.write(digits[i]);
+  }
+  final text = buffer.toString();
+  return '${negative ? '- ' : ''}${withPrefix ? 'Rp ' : ''}$text';
+}
+
+// ───────────────────────── Model Metode Pembayaran ─────────────────────────
+class PaymentMethod {
+  final String code;
+  final String label;
+  final IconData icon;
+  final bool isCash; // butuh input uang diterima & kembalian
+  final bool isFree; // complimentary: tagihan jadi 0
+
+  const PaymentMethod(
+    this.code,
+    this.label,
+    this.icon, {
+    this.isCash = false,
+    this.isFree = false,
+  });
+}
+
+/// Daftar metode pembayaran. Sesuaikan `code` dengan kode yang dipakai API.
+const kPaymentMethods = [
+  PaymentMethod('cash', 'Cash', Icons.payments_outlined, isCash: true),
+  PaymentMethod('qris', 'QRIS', Icons.qr_code_2),
+  PaymentMethod('complimentary', 'Complimentary (Gratis)', Icons.card_giftcard,
+      isFree: true),
+  PaymentMethod('gofood', 'GoFood', Icons.delivery_dining),
+  PaymentMethod('grabfood', 'GrabFood', Icons.delivery_dining),
+  PaymentMethod('shopeefood', 'ShopeeFood', Icons.delivery_dining),
+  PaymentMethod('kk_mandiri', 'Kartu Kredit Mandiri', Icons.credit_card),
+  PaymentMethod('debit_mandiri', 'Debit Mandiri', Icons.credit_card),
+  PaymentMethod('debit_bca', 'Debit BCA', Icons.credit_card),
+  PaymentMethod('debit_bni', 'Debit BNI', Icons.credit_card),
+];
+
+/// Cara pakai:
+/// showPaymentModal(
+///   context,
+///   orderDetail: orderDetail,
+///   onPay: (method, received, promoCode, payable) { ... },
+///   onPaymentSuccess: (method, amount) { ... print receipt ... },
+/// );
+Future<void> showPaymentModal(
+  BuildContext context, {
+  required OrderDetail orderDetail,
+  Future<void> Function(PaymentMethod method, double received, String? promoCode, double payable)? onPay,
+  void Function(PaymentMethod method, double amount)? onPaymentSuccess,
+  List<PaymentMethod> methods = kPaymentMethods,
+  String? initialPromoCode,
+}) {
+  return showDialog(
+    context: context,
+    barrierDismissible: true,
+    builder: (_) => Dialog(
+      backgroundColor: Colors.white,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: PaymentModal(
+          orderDetail: orderDetail,
+          onPay: onPay,
+          onPaymentSuccess: onPaymentSuccess,
+          methods: methods,
+          initialPromoCode: initialPromoCode,
+        ),
+      ),
+    ),
+  );
+}
+
+class PaymentModal extends StatefulWidget {
+  final OrderDetail orderDetail;
+  final Future<void> Function(PaymentMethod method, double received, String? promoCode, double payable)? onPay;
+  final void Function(PaymentMethod method, double amount)? onPaymentSuccess;
+  final List<PaymentMethod> methods;
+  final String? initialPromoCode;
+
+  const PaymentModal({
+    super.key,
+    required this.orderDetail,
+    this.onPay,
+    this.onPaymentSuccess,
+    this.methods = kPaymentMethods,
+    this.initialPromoCode,
+  });
+
+  @override
+  State<PaymentModal> createState() => _PaymentModalState();
+}
+
+class _PaymentModalState extends State<PaymentModal> {
+  static const _green = Color(0xFF22C55E);
+  static const _greenDark = Color(0xFF16A34A);
+  static const _red = Color(0xFFDC2626);
+  static const _quickAmounts = [50000, 100000, 200000, 500000];
+
+  late final TextEditingController _receivedCtrl;
+  bool _isLoadingPromos = false;
+  bool _isValidatingPromo = false;
+  List<dynamic> _availablePromos = [];
+  dynamic _selectedPromo;
+  String? _appliedPromoCode;
+  String? _appliedPromoName;
+  double _appliedPromoDiscount = 0;
+
+  // Default Cash. Set ke null agar default "-- Pilih Metode Pembayaran --".
+  PaymentMethod? _method;
+
+  // Gunakan data dari OrderDetail
+  double get _subtotal => widget.orderDetail.baseAmount.toDouble();
+  double get _discount => widget.orderDetail.discountAmount.toDouble() + _appliedPromoDiscount;
+  double get _adjustment => widget.orderDetail.adjustmentAmount.toDouble();
+  double get _tax => widget.orderDetail.taxAmount.toDouble();
+  double get _total => _subtotal - _discount + _adjustment + _tax;
+
+  // Extract voucher name from notes if exists
+  String? get _voucherName {
+    final notes = widget.orderDetail.notes;
+    if (notes.contains('Voucher:')) {
+      final match = RegExp(r'Voucher:\s*(\w+)').firstMatch(notes);
+      return match?.group(1);
+    }
+    return null;
+  }
+
+  bool get _isCash => _method?.isCash ?? false;
+  bool get _isFree => _method?.isFree ?? false;
+
+  /// Nominal yang harus dibayar (0 jika complimentary).
+  double get _payable => _isFree ? 0 : _total;
+
+  /// Cash: dari input. Non-tunai: nominal pas.
+  double get _received => _isCash
+      ? (double.tryParse(_receivedCtrl.text.replaceAll('.', '')) ?? 0)
+      : _payable;
+
+  double get _change => _received - _payable;
+
+  @override
+  void initState() {
+    super.initState();
+    _method = widget.methods.isNotEmpty ? widget.methods.first : null;
+    _receivedCtrl =
+        TextEditingController(text: formatRp(100000, withPrefix: false));
+    // Load available promo codes after widget is mounted
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadAvailablePromos();
+    });
+  }
+
+  @override
+  void dispose() {
+    _receivedCtrl.dispose();
+    super.dispose();
+  }
+
+  void _setReceived(num value) {
+    setState(() {
+      _receivedCtrl.text = formatRp(value, withPrefix: false);
+    });
+  }
+
+  Future<void> _loadAvailablePromos() async {
+    if (!mounted) return;
+    setState(() => _isLoadingPromos = true);
+
+    try {
+      final voucherRepo = context.read<VoucherRepository>();
+      
+      debugPrint('📝 Loading available vouchers...');
+      final vouchers = await voucherRepo.getVouchers();
+      
+      if (!mounted) return;
+
+      debugPrint('📋 Loaded ${vouchers.length} vouchers');
+      
+      setState(() {
+        _availablePromos = vouchers;
+      });
+      
+      if (vouchers.isEmpty) {
+        debugPrint('⚠️ No active vouchers available');
+      }
+    } catch (e) {
+      debugPrint('❌ Error loading vouchers: $e');
+      if (!mounted) return;
+      
+      // Show error to user
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Error loading vouchers: $e'),
+          backgroundColor: Colors.orange,
+          duration: const Duration(seconds: 3),
+        ),
+      );
+      
+      setState(() {
+        _availablePromos = [];
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _isLoadingPromos = false);
+      }
+    }
+  }
+
+  Future<void> _applySelectedPromo() async {
+    if (_selectedPromo == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Pilih promo terlebih dahulu')),
+      );
+      return;
+    }
+
+    setState(() => _isValidatingPromo = true);
+
+    try {
+      // Get promo code from selected voucher
+      final promoCode = _selectedPromo.code;
+      final promoName = _selectedPromo.name;
+      
+      // For now, calculate discount directly from voucher data
+      double discountAmount = 0;
+      
+      if (_selectedPromo.discountType == 'percentage' && _selectedPromo.discountValue != null) {
+        final calculated = (_subtotal.toDouble()) * (_selectedPromo.discountValue!.toDouble() / 100);
+        if (_selectedPromo.maxDiscount != null && _selectedPromo.maxDiscount! > 0) {
+          discountAmount = (calculated.clamp(0.0, _selectedPromo.maxDiscount!.toDouble()) as double);
+        } else {
+          discountAmount = calculated;
+        }
+      } else if (_selectedPromo.discountValue != null) {
+        // Fixed discount
+        final maxDiscount = (_selectedPromo.maxDiscount ?? _selectedPromo.discountValue!).toDouble();
+        discountAmount = ((_selectedPromo.discountValue!.toDouble()).clamp(0.0, maxDiscount) as double);
+      }
+      
+      setState(() {
+        _appliedPromoCode = promoCode;
+        _appliedPromoName = promoName;
+        _appliedPromoDiscount = discountAmount;
+      });
+      
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Promo "$promoName" berhasil diterapkan!',
+          ),
+          backgroundColor: Colors.green,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _appliedPromoCode = null;
+        _appliedPromoName = null;
+        _appliedPromoDiscount = 0;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Error: ${e.toString()}'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isValidatingPromo = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final canPay = _method != null && (_isCash ? _received >= _payable : true);
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _buildHeader(context),
+          const SizedBox(height: 16),
+          _buildBillBox(),
+          const SizedBox(height: 14),
+          _buildPaymentMethod(),
+          const SizedBox(height: 14),
+          _buildPromoSection(),
+          if (_discount > 0 || _voucherName != null) const SizedBox(height: 14),
+          if (_isCash) ...[
+            _buildReceivedInput(),
+            const SizedBox(height: 12),
+            _buildChangeBox(),
+            const SizedBox(height: 14),
+            _buildQuickAmounts(),
+            const SizedBox(height: 14),
+          ] else if (_method != null) ...[
+            _buildNonCashInfo(),
+            const SizedBox(height: 14),
+          ],
+          const Divider(height: 1),
+          const SizedBox(height: 14),
+          _buildActions(context, canPay),
+        ],
+      ),
+    );
+  }
+
+  // ───────────────────────── Header ─────────────────────────
+  Widget _buildHeader(BuildContext context) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        const Text(
+          'Pembayaran',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+        ),
+        InkWell(
+          onTap: () => Navigator.of(context).pop(),
+          borderRadius: BorderRadius.circular(20),
+          child: const Padding(
+            padding: EdgeInsets.all(4),
+            child: Icon(Icons.close, size: 20, color: Colors.black54),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ───────────────────────── Rincian Tagihan ─────────────────────────
+  Widget _buildBillBox() {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFEF3C7),
+        border: Border.all(color: const Color(0xFFFBBF24)),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'RINCIAN TAGIHAN',
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.8,
+              color: Color(0xFF92400E),
+            ),
+          ),
+          const SizedBox(height: 10),
+          _billRow('Subtotal', formatRp(_subtotal)),
+          if (_discount > 0)
+            _billRow(
+              'Diskon',
+              '- ${formatRp(_discount)}',
+              valueColor: _red,
+              badge: _voucherName == null ? null : 'Voucher $_voucherName',
+            ),
+          if (_adjustment != 0)
+            _billRow(
+              'Penyesuaian',
+              _adjustment > 0
+                  ? formatRp(_adjustment)
+                  : '- ${formatRp(_adjustment.abs())}',
+              valueColor: _adjustment > 0 ? _greenDark : _red,
+            ),
+          // Display taxes
+          if (widget.orderDetail.taxes.isNotEmpty)
+            ...widget.orderDetail.taxes.map((tax) => _billRow(
+                  '${tax.name} (${tax.rate.toStringAsFixed(1)}%)',
+                  formatRp(tax.amount),
+                ))
+          else if (_tax > 0)
+            _billRow('Pajak', formatRp(_tax)),
+          if (_isFree)
+            _billRow(
+              'Complimentary',
+              '- ${formatRp(_total)}',
+              valueColor: _red,
+            ),
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 8),
+            child: Divider(height: 1, thickness: 1, color: Color(0xFFFBBF24)),
+          ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              const Text(
+                'TOTAL',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+              ),
+              Text(
+                formatRp(_payable),
+                style:
+                    const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _billRow(String label, String value,
+      {Color? valueColor, String? badge}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Row(
+            children: [
+              Text(label, style: const TextStyle(fontSize: 12)),
+              if (badge != null) ...[
+                const SizedBox(width: 6),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFDBEAFE),
+                    border: Border.all(color: const Color(0xFF93C5FD)),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    badge,
+                    style: const TextStyle(
+                      fontSize: 8,
+                      color: Color(0xFF1D4ED8),
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: valueColor,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ───────────────────────── Metode Pembayaran ─────────────────────────
+  Widget _buildPaymentMethod() {
+    final borderColor = _method == null ? _red : const Color(0xFF3B82F6);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('Metode Pembayaran', style: TextStyle(fontSize: 12)),
+        const SizedBox(height: 6),
+        InputDecorator(
+          decoration: InputDecoration(
+            isDense: true,
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(8),
+              borderSide: BorderSide(color: borderColor),
+            ),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(8),
+              borderSide: BorderSide(color: borderColor),
+            ),
+          ),
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<PaymentMethod>(
+              value: _method,
+              isExpanded: true,
+              dropdownColor: Colors.white,
+              icon: const Icon(Icons.keyboard_arrow_down),
+              hint: const Text(
+                '-- Pilih Metode Pembayaran --',
+                style: TextStyle(fontSize: 13),
+              ),
+              items: widget.methods
+                  .map(
+                    (m) => DropdownMenuItem<PaymentMethod>(
+                      value: m,
+                      child: Row(
+                        children: [
+                          Icon(m.icon, size: 18, color: Colors.black54),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              m.label,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  fontSize: 13, color: Colors.black87),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                  .toList(),
+              onChanged: (m) => setState(() => _method = m),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ───────────────────────── Kode Promo ─────────────────────────
+  Widget _buildPromoSection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('Kode Promo', style: TextStyle(fontSize: 12)),
+        const SizedBox(height: 6),
+        if (_appliedPromoCode == null)
+          // Dropdown to select promo
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_isLoadingPromos)
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF3F4F6),
+                    border: Border.all(color: const Color(0xFFD1D5DB)),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                      SizedBox(width: 8),
+                      Text('Memuat promo tersedia...'),
+                    ],
+                  ),
+                )
+              else if (_availablePromos.isEmpty)
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEF3C7),
+                    border: Border.all(color: const Color(0xFFFBBF24)),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(Icons.info, size: 14, color: Color(0xFF92400E)),
+                      SizedBox(width: 8),
+                      Text(
+                        'Promo tidak tersedia. Gunakan kode booking untuk diskon.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Color(0xFF92400E),
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else
+                // Show dropdown when promos available
+                InputDecorator(
+                  decoration: InputDecoration(
+                    isDense: true,
+                    contentPadding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      borderSide: const BorderSide(color: Color(0xFFD1D5DB)),
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      borderSide: const BorderSide(color: Color(0xFFD1D5DB)),
+                    ),
+                  ),
+                  child: DropdownButtonHideUnderline(
+                    child: DropdownButton<dynamic>(
+                      value: _selectedPromo,
+                      isExpanded: true,
+                      dropdownColor: Colors.white,
+                      icon: const Icon(Icons.keyboard_arrow_down),
+                      hint: const Text(
+                        '-- Pilih Promo --',
+                        style: TextStyle(fontSize: 13),
+                      ),
+                      items: _availablePromos
+                          .map(
+                            (promo) => DropdownMenuItem<dynamic>(
+                              value: promo,
+                              child: Row(
+                                children: [
+                                  const Icon(Icons.local_offer,
+                                      size: 16, color: Color(0xFF16A34A)),
+                                  const SizedBox(width: 8),
+                                  Flexible(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        Text(
+                                          promo.name,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                            color: Colors.black87,
+                                          ),
+                                        ),
+                                        Text(
+                                          promo.code,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 10,
+                                            color: Colors.black54,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: _isValidatingPromo
+                          ? null
+                          : (promo) => setState(() => _selectedPromo = promo),
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 8),
+              SizedBox(
+                height: 40,
+                child: ElevatedButton(
+                  onPressed: (_selectedPromo == null || _isValidatingPromo)
+                      ? null
+                      : _applySelectedPromo,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF22C55E),
+                    foregroundColor: Colors.white,
+                    disabledBackgroundColor: const Color(0xFFBBF7D0),
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(6)),
+                  ),
+                  child: _isValidatingPromo
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            valueColor:
+                                AlwaysStoppedAnimation<Color>(Colors.white),
+                          ),
+                        )
+                      : const Text('Pakai',
+                          style: TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.w600)),
+                ),
+              ),
+            ],
+          )
+        else
+          // Show applied promo
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF3F4F6),
+              border: Border.all(color: _green),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.check, size: 14, color: _greenDark),
+                    const SizedBox(width: 4),
+                    const Text(
+                      'Promo berhasil diterapkan',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: _greenDark,
+                      ),
+                    ),
+                    if (_appliedPromoName != null) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: _greenDark,
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                        child: Text(
+                          'Promo $_appliedPromoName',
+                          style: const TextStyle(
+                            fontSize: 8,
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Potongan: ${formatRp(_appliedPromoDiscount)}',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: _red,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: () => setState(() {
+                    _appliedPromoCode = null;
+                    _appliedPromoName = null;
+                    _appliedPromoDiscount = 0;
+                    _selectedPromo = null;
+                  }),
+                  icon: const Icon(Icons.close, size: 14),
+                  label: const Text('Hapus Promo',
+                      style: TextStyle(fontSize: 10)),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: _red,
+                    side: const BorderSide(color: _red),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 8, vertical: 6),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(4)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        // Also show existing discount/voucher from orderDetail
+        if (_discount - _appliedPromoDiscount > 0 || _voucherName != null) ...[
+          const SizedBox(height: 8),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFEF3C7),
+              border: Border.all(color: const Color(0xFFFBBF24)),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.check, size: 14,
+                        color: Color(0xFF92400E)),
+                    const SizedBox(width: 4),
+                    const Text(
+                      'Diskon kode booking',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF92400E),
+                      ),
+                    ),
+                    if (_voucherName != null) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF92400E),
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                        child: Text(
+                          'Voucher $_voucherName',
+                          style: const TextStyle(
+                            fontSize: 8,
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Potongan: ${formatRp(_discount - _appliedPromoDiscount)}',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: _red,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  // ───────────────────────── Uang Diterima (Cash) ─────────────────────────
+  Widget _buildReceivedInput() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('Uang Diterima', style: TextStyle(fontSize: 12)),
+        const SizedBox(height: 6),
+        TextField(
+          controller: _receivedCtrl,
+          keyboardType: TextInputType.number,
+          inputFormatters: [
+            FilteringTextInputFormatter.digitsOnly,
+            _ThousandsFormatter(),
+          ],
+          onChanged: (_) => setState(() {}),
+          style: const TextStyle(fontSize: 13),
+          decoration: InputDecoration(
+            isDense: true,
+            prefixText: 'Rp  ',
+            prefixStyle: const TextStyle(fontSize: 13, color: Colors.black87),
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(6),
+              borderSide: const BorderSide(color: Color(0xFFD1D5DB)),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(6),
+              borderSide: const BorderSide(color: _green, width: 1.5),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ───────────────────────── Kembalian (Cash) ─────────────────────────
+  Widget _buildChangeBox() {
+    final enough = _change >= 0;
+    final color = enough ? _greenDark : _red;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      decoration: BoxDecoration(
+        color: enough ? const Color(0xFFDCFCE7) : const Color(0xFFFEE2E2),
+        border: Border.all(color: enough ? _green : _red),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            enough ? 'Kembali:' : 'Kurang:',
+            style: TextStyle(
+                fontSize: 12, fontWeight: FontWeight.w500, color: color),
+          ),
+          Text(
+            formatRp(_change.abs()),
+            style: TextStyle(
+                fontSize: 15, fontWeight: FontWeight.w800, color: color),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ───────────────────────── Nominal Cepat (Cash) ─────────────────────────
+  Widget _buildQuickAmounts() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('Nominal Cepat:', style: TextStyle(fontSize: 11)),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            for (int i = 0; i < _quickAmounts.length; i++) ...[
+              if (i > 0) const SizedBox(width: 6),
+              Expanded(
+                child: SizedBox(
+                  height: 32,
+                  child: OutlinedButton(
+                    onPressed: () => _setReceived(_quickAmounts[i]),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.black87,
+                      side: const BorderSide(color: Color(0xFFD1D5DB)),
+                      padding: EdgeInsets.zero,
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(4)),
+                    ),
+                    child: Text(
+                      formatRp(_quickAmounts[i]),
+                      style: const TextStyle(fontSize: 9),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ],
+    );
+  }
+
+  // ───────────────────────── Info Non-Tunai ─────────────────────────
+  Widget _buildNonCashInfo() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF3F4F6),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        _isFree
+            ? 'Pesanan ditandai gratis (complimentary).'
+            : 'Pembayaran non-tunai, nominal sesuai total tagihan.',
+        style: const TextStyle(fontSize: 11),
+      ),
+    );
+  }
+
+  // ───────────────────────── Aksi ─────────────────────────
+  Widget _buildActions(BuildContext context, bool canPay) {
+    return Row(
+      children: [
+        Expanded(
+          flex: 2,
+          child: SizedBox(
+            height: 44,
+            child: OutlinedButton(
+              onPressed: () => Navigator.of(context).pop(),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.black87,
+                backgroundColor: const Color(0xFFF3F4F6),
+                side: const BorderSide(color: Color(0xFFD1D5DB)),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8)),
+              ),
+              child: const Text('Kembali', style: TextStyle(fontSize: 13)),
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          flex: 3,
+          child: SizedBox(
+            height: 44,
+            child: ElevatedButton(
+              onPressed: canPay
+                  ? () async {
+                      try {
+                        // Call onPay and WAIT for it to complete
+                        await widget.onPay?.call(_method!, _received, _appliedPromoCode, _payable);
+                        
+                        // Only trigger success callback after onPay succeeds
+                        widget.onPaymentSuccess?.call(_method!, _payable);
+                        
+                        Navigator.of(context).pop();
+                      } catch (e) {
+                        // Error is handled by the onPay handler
+                        debugPrint('❌ Payment error in modal: $e');
+                      }
+                    }
+                  : null,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: _green,
+                foregroundColor: Colors.white,
+                disabledBackgroundColor: const Color(0xFFBBF7D0),
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8)),
+              ),
+              child: Text(
+                'Bayar ${formatRp(_payable)}',
+                style:
+                    const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Menambahkan pemisah ribuan "." saat mengetik.
+class _ThousandsFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+      TextEditingValue oldValue, TextEditingValue newValue) {
+    if (newValue.text.isEmpty) return newValue;
+    final formatted = formatRp(int.parse(newValue.text), withPrefix: false);
+    return TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(offset: formatted.length),
+    );
+  }
+}

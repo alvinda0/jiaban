@@ -1,0 +1,443 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import '../../../../data/models/order/order_response.dart';
+import '../utils/order_helpers.dart';
+
+/// Tabel daftar pesanan beserta tombol aksi per baris.
+class OrdersDataTable extends StatelessWidget {
+  final List<Order> orders;
+  final bool isMergeMode;
+  final Set<String> selectedOrderIds;
+  final Set<String> processingOrders;
+  final ValueChanged<String> onToggleSelection;
+  final ValueChanged<String> onDetail;
+  final ValueChanged<String> onPay;
+  final void Function(String orderId, String tableNumber) onTransfer;
+  final ValueChanged<String> onProcess;
+  final ValueChanged<String>? onComplete;
+  final ValueChanged<String>? onSplit;
+  final ValueChanged<String>? onEditItems;
+  final ValueChanged<String>? onCancelOrder;
+  final Function(String orderId, String billType)? onPrint;
+  final bool isCaptain;
+
+  const OrdersDataTable({
+    super.key,
+    required this.orders,
+    required this.isMergeMode,
+    required this.selectedOrderIds,
+    required this.processingOrders,
+    required this.onToggleSelection,
+    required this.onDetail,
+    required this.onPay,
+    required this.onTransfer,
+    required this.onProcess,
+    this.onComplete,
+    this.onSplit,
+    this.onEditItems,
+    this.onCancelOrder,
+    this.onPrint,
+    this.isCaptain = false,
+  });
+
+  static const _headerStyle = TextStyle(
+    fontWeight: FontWeight.bold,
+    fontSize: 12,
+  );
+  static const _cellStyle = TextStyle(fontSize: 12);
+
+  @override
+  Widget build(BuildContext context) {
+    final currencyFormat = NumberFormat.currency(
+      locale: 'id_ID',
+      symbol: 'Rp ',
+      decimalDigits: 0,
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minWidth: constraints.maxWidth),
+            child: DataTable(
+              headingRowHeight: 40,
+              dataRowMinHeight: 50,
+              dataRowMaxHeight: 50,
+              columnSpacing: 16,
+              horizontalMargin: 16,
+              headingRowColor: WidgetStateProperty.all(Colors.grey[200]),
+              columns: [
+                if (isMergeMode) _column('Pilih'),
+                _column('No. Pesanan'),
+                _column('Meja'),
+                _column('Customer'),
+                _column('Status Pesanan'),
+                _column('Status Masakan'),
+                _column('Metode Pembayaran'),
+                _column('Total'),
+                _column('Action'),
+              ],
+              rows: orders.map((o) => _buildRow(o, currencyFormat)).toList(),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  DataColumn _column(String label) =>
+      DataColumn(label: Text(label, style: _headerStyle));
+
+  DataRow _buildRow(Order order, NumberFormat currencyFormat) {
+    final hasPaidPayment = order.paymentMethods.any((p) => p.status == 'PAID');
+    final canBeMerged = !hasPaidPayment && order.dishStatus != 'CANCELLED';
+    final isSelected = selectedOrderIds.contains(order.id);
+
+    // Order status (pending, processing, completed, etc.) - gunakan OrderHelpers untuk konsistensi
+    final orderStatus = order.status.toUpperCase();
+    final orderStatusColor = OrderHelpers.getStatusColor(orderStatus);
+
+    // Dish status - juga gunakan OrderHelpers untuk warna yang sama
+    final dishStatus = order.dishStatus.toUpperCase();
+    final dishColor = OrderHelpers.getStatusColor(dishStatus);
+
+    // Format payment methods
+    String paymentMethodsText = '-';
+    if (order.paymentMethods.isNotEmpty) {
+      final methods = order.paymentMethods
+          .map((pm) => _formatPaymentMethod(pm.method))
+          .toSet() // Remove duplicates
+          .join(', ');
+      paymentMethodsText = methods.isNotEmpty ? methods : '-';
+    }
+
+    return DataRow(
+      color: WidgetStateProperty.resolveWith<Color?>(
+        (states) => isSelected ? Colors.blue[50] : null,
+      ),
+      cells: [
+        if (isMergeMode)
+          DataCell(
+            Checkbox(
+              value: isSelected,
+              onChanged: canBeMerged
+                  ? (_) => onToggleSelection(order.id)
+                  : null,
+            ),
+          ),
+        DataCell(
+          Row(
+            children: [
+              Text(
+                order.orderNumber,
+                style: _cellStyle.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: Colors.blue[800],
+                ),
+              ),
+              if (order.isSplit) ...[
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.purple[100],
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(color: Colors.purple[300]!),
+                  ),
+                  child: Text(
+                    'SPLIT',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.purple[700],
+                    ),
+                  ),
+                ),
+              ],
+              if (order.hasMergedItems) ...[
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.orange[100],
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(color: Colors.orange[300]!),
+                  ),
+                  child: Text(
+                    'GABUNG',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.orange[700],
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        DataCell(Text(order.tableNumber, style: _cellStyle)),
+        DataCell(Text(order.customerName, style: _cellStyle)),
+        DataCell(_statusChip(orderStatus, orderStatusColor)),
+        DataCell(
+          _statusChip(OrderHelpers.translateDishStatus(dishStatus), dishColor),
+        ),
+        DataCell(Text(paymentMethodsText, style: _cellStyle)),
+        DataCell(
+          Text(
+            currencyFormat.format(order.totalAmount),
+            style: _cellStyle.copyWith(fontWeight: FontWeight.w600),
+          ),
+        ),
+        DataCell(_buildActions(order, hasPaidPayment)),
+      ],
+    );
+  }
+
+  // Helper method to format payment method names
+  String _formatPaymentMethod(String method) {
+    final methodMap = {
+      'CASH': 'Cash',
+      'DEBIT': 'Debit',
+      'CREDIT': 'Credit',
+      'QRIS': 'QRIS',
+      'TRANSFER': 'Transfer',
+      'E_WALLET': 'E-Wallet',
+      'COMPLIMENTARY': 'COMPLIMENTARY',
+    };
+    return methodMap[method.toUpperCase()] ?? method;
+  }
+
+  Widget _buildActions(Order order, bool hasPaidPayment) {
+    final isProcessing = processingOrders.contains(order.id);
+    final canProcess = order.status.toLowerCase() == 'pending';
+    final isPaidStatus = order.status.toLowerCase() == 'paid';
+    final isVoid = order.status.toLowerCase() == 'void';
+
+    // Show Split Bill button if:
+    // 1. Order can be split (not paid yet) OR
+    // 2. Order is already split (to view/edit splits)
+    final showSplitButton =
+        onSplit != null && (!hasPaidPayment || order.isSplit);
+
+    // If order is void, hide all action buttons except Detail (for viewing)
+    if (isVoid) {
+      return Row(
+        children: [
+          _actionButton(
+            label: 'Detail',
+            color: Colors.grey[600]!,
+            onPressed: () => onDetail(order.id),
+          ),
+          const SizedBox(width: 4),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: BoxDecoration(
+              color: Colors.grey[300],
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: const Text(
+              'VOID',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: Colors.grey,
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    return Row(
+      children: [
+        _actionButton(
+          label: 'Detail',
+          color: Colors.blue[600]!,
+          onPressed: () => onDetail(order.id),
+        ),
+        const SizedBox(width: 4),
+        // Show "Item" button for unpaid orders to edit items
+        if (!hasPaidPayment)
+          _actionButton(
+            label: 'Item',
+            color: Colors.indigo[600]!,
+            onPressed: () => onEditItems?.call(order.id),
+          ),
+        const SizedBox(width: 4),
+        if (!hasPaidPayment)
+          _actionButton(
+            label: 'Bayar',
+            color: Colors.green[600]!,
+            onPressed: () => onPay(order.id),
+          ),
+        const SizedBox(width: 4),
+        if (hasPaidPayment && !isPaidStatus && onComplete != null)
+          _actionButton(
+            label: 'Selesai',
+            color: Colors.orange[600]!,
+            onPressed: () => onComplete!(order.id),
+          ),
+        const SizedBox(width: 4),
+        // Show "Split Bill" button:
+        // - For unpaid orders: to create/edit split
+        // - For split orders: to view split details (even if paid)
+        if (showSplitButton)
+          _actionButton(
+            label: order.isSplit ? 'Split Bill' : 'Split',
+            color: Colors.purple[600]!,
+            onPressed: () => onSplit!(order.id),
+          ),
+        const SizedBox(width: 4),
+        // Hide "Meja" button if order is fully paid
+        if (!isPaidStatus)
+          _actionButton(
+            label: 'Meja',
+            color: Colors.teal[600]!,
+            onPressed: () => onTransfer(order.id, order.tableNumber),
+          ),
+        const SizedBox(width: 4),
+        if (canProcess)
+          _actionButton(
+            label: 'Proses',
+            color: Colors.blue[600]!,
+            onPressed: isProcessing ? null : () => onProcess(order.id),
+            child: isProcessing
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                    ),
+                  )
+                : null,
+          ),
+        const SizedBox(width: 4),
+        // Cancel order button - only for Captain and unpaid orders
+        if (isCaptain && !hasPaidPayment && onCancelOrder != null)
+          _actionButton(
+            label: 'Batalkan',
+            color: Colors.red[600]!,
+            onPressed: () => onCancelOrder!(order.id),
+          ),
+        const SizedBox(width: 4),
+        // Print button - untuk print Open Bill atau Close Bill
+        if (onPrint != null)
+          _actionButton(
+            label: 'Print',
+            color: Colors.amber[700]!,
+            onPressed: () => _showPrintDialog(order.id),
+          ),
+      ],
+    );
+  }
+
+  void _showPrintDialog(String orderId) {
+    // Call the parent callback to show print dialog
+    onPrint?.call(orderId, '');
+  }
+
+  Widget _statusChip(String text, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.2),
+        borderRadius: BorderRadius.circular(4),
+        border: Border.all(color: color),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: color,
+        ),
+      ),
+    );
+  }
+
+  Widget _actionButton({
+    required String label,
+    required Color color,
+    required VoidCallback? onPressed,
+    Widget? child,
+  }) {
+    return ElevatedButton(
+      onPressed: onPressed,
+      style: ElevatedButton.styleFrom(
+        backgroundColor: color,
+        foregroundColor: Colors.white,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        minimumSize: const Size(60, 32),
+      ),
+      child: child ?? Text(label, style: const TextStyle(fontSize: 11)),
+    );
+  }
+}
+
+/// Bar pagination di bawah tabel.
+class OrdersPaginationBar extends StatelessWidget {
+  final int total;
+  final int currentPage;
+  final int limit;
+  final VoidCallback onPrevious;
+  final VoidCallback onNext;
+
+  const OrdersPaginationBar({
+    super.key,
+    required this.total,
+    required this.currentPage,
+    required this.limit,
+    required this.onPrevious,
+    required this.onNext,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final totalPages = (total / limit).ceil();
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.grey[100],
+        border: Border(top: BorderSide(color: Colors.grey[300]!)),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            'Total: $total pesanan | Halaman $currentPage dari $totalPages',
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+          Row(
+            children: [
+              IconButton(
+                icon: const Icon(Icons.chevron_left),
+                onPressed: currentPage > 1 ? onPrevious : null,
+              ),
+              Text(
+                '$currentPage',
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              IconButton(
+                icon: const Icon(Icons.chevron_right),
+                onPressed: currentPage < totalPages ? onNext : null,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
