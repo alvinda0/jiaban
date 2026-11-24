@@ -1,10 +1,17 @@
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:loading_animation_widget/loading_animation_widget.dart';
+import 'package:provider/provider.dart';
+
+// Import untuk localization
+import '../../../core/localization/app_localizations.dart';
+import '../../../core/providers/language_provider.dart';
+
 import '../../../data/models/order/order_detail.dart';
 import '../../../data/repositories/order_repository.dart';
 import '../../../data/repositories/promotion_repository.dart';
@@ -67,8 +74,9 @@ class CartItem {
 
     // Sort keys to ensure consistent key generation
     final sortedKeys = selectedVariants!.keys.toList()..sort();
-    final variantString =
-        sortedKeys.map((k) => '${k}:${selectedVariants![k]}').join('|');
+    final variantString = sortedKeys
+        .map((k) => '${k}:${selectedVariants![k]}')
+        .join('|');
     return '${productId}_$variantString|$note';
   }
 
@@ -106,6 +114,44 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
   // Helper to get key for cart item
   String _getCartItemKey(CartItem item) {
     return '${item.productId}|${item.note}';
+  }
+
+  void _showLanguageDialog() {
+    final languageProvider = context.read<LanguageProvider>();
+    showDialog(
+      context: context,
+      builder: (context) => Consumer<LanguageProvider>(
+        builder: (context, provider, _) {
+          final locale = provider.currentLanguage;
+          return AlertDialog(
+            title: Text(AppLocalizations.get('select_language', locale)),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListTile(
+                  title: Text(AppLocalizations.get('indonesia', locale)),
+                  trailing: locale == 'id' ? const Icon(Icons.check) : null,
+                  onTap: () {
+                    provider.setLanguage('id');
+                    Navigator.pop(context);
+                  },
+                ),
+                ListTile(
+                  title: Text(
+                    AppLocalizations.get('chinese_traditional', locale),
+                  ),
+                  trailing: locale == 'zh' ? const Icon(Icons.check) : null,
+                  onTap: () {
+                    provider.setLanguage('zh');
+                    Navigator.pop(context);
+                  },
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
   }
 
   Widget _buildPaymentMethodButton({
@@ -281,7 +327,8 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
       );
       debugPrint('📊 Cart items:');
       for (var entry in _cart.entries) {
-        final variantInfo = entry.value.variantNames != null &&
+        final variantInfo =
+            entry.value.variantNames != null &&
                 entry.value.variantNames!.isNotEmpty
             ? ' [${entry.value.getVariantDisplayText()}]'
             : '';
@@ -409,36 +456,42 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
     final noteController = TextEditingController(text: cartItem.note);
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Catatan Pesanan'),
-        content: TextField(
-          controller: noteController,
-          decoration: const InputDecoration(
-            hintText: 'Masukkan catatan...',
-            border: OutlineInputBorder(),
-          ),
-          maxLines: 3,
-          autofocus: true,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Batal'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              setState(() {
-                cartItem.note = noteController.text;
-              });
-              Navigator.pop(context);
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.blue,
-              foregroundColor: Colors.white,
+      builder: (context) => Consumer<LanguageProvider>(
+        builder: (context, languageProvider, _) {
+          final locale = languageProvider.currentLanguage;
+
+          return AlertDialog(
+            title: Text(AppLocalizations.get('order_notes', locale)),
+            content: TextField(
+              controller: noteController,
+              decoration: InputDecoration(
+                hintText: AppLocalizations.get('notes', locale),
+                border: const OutlineInputBorder(),
+              ),
+              maxLines: 3,
+              autofocus: true,
             ),
-            child: const Text('Simpan'),
-          ),
-        ],
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: Text(AppLocalizations.get('cancel', locale)),
+              ),
+              ElevatedButton(
+                onPressed: () {
+                  setState(() {
+                    cartItem.note = noteController.text;
+                  });
+                  Navigator.pop(context);
+                },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.blue,
+                  foregroundColor: Colors.white,
+                ),
+                child: Text(AppLocalizations.get('save', locale)),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -485,9 +538,8 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
     final code = _promoCodeController.text.trim();
     if (code.isEmpty) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Masukkan kode promo')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Masukkan kode promo')));
       return;
     }
 
@@ -681,12 +733,14 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
                           vertical: 10,
                         ),
                         decoration: BoxDecoration(
-                          color:
-                              isSelected ? Colors.blue : Colors.grey.shade100,
+                          color: isSelected
+                              ? Colors.blue
+                              : Colors.grey.shade100,
                           borderRadius: BorderRadius.circular(8),
                           border: Border.all(
-                            color:
-                                isSelected ? Colors.blue : Colors.grey.shade300,
+                            color: isSelected
+                                ? Colors.blue
+                                : Colors.grey.shade300,
                             width: isSelected ? 2 : 1,
                           ),
                         ),
@@ -739,7 +793,8 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
         // This response contains ONLY the items that were just added
         itemsForPrinting = updateResponse['data'] as List;
         debugPrint(
-            '📋 [PRINT CHECKER] Using ${itemsForPrinting.length} items BARU dari addItemsToOrder response');
+          '📋 [PRINT CHECKER] Using ${itemsForPrinting.length} items BARU dari addItemsToOrder response',
+        );
       } else {
         // Fallback: use newItems dari parameter (untuk mode non-add-items)
         itemsForPrinting = newItems.map((item) {
@@ -751,7 +806,8 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
           };
         }).toList();
         debugPrint(
-            '📋 [PRINT CHECKER] Using ${itemsForPrinting.length} items dari newItems parameter');
+          '📋 [PRINT CHECKER] Using ${itemsForPrinting.length} items dari newItems parameter',
+        );
       }
 
       // Print checker sebanyak selectedPrintCount kali
@@ -763,22 +819,24 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
         );
 
         // Use items untuk printing yang sudah include variants
-        final itemList = itemsForPrinting.map((item) {
-          if (item is Map) {
-            return {
-              'category_name': item['category_name'] ?? 'Lainnya',
-              'product_name': item['product_name'] ?? 'Unknown',
-              'qty': item['qty'] ?? 0,
-              'variants': item['variants'] ?? [],
-            };
-          }
-          return {
-            'category_name': 'Lainnya',
-            'product_name': 'Unknown',
-            'qty': 0,
-            'variants': [],
-          };
-        }).toList() as List<Map<String, dynamic>>;
+        final itemList =
+            itemsForPrinting.map((item) {
+                  if (item is Map) {
+                    return {
+                      'category_name': item['category_name'] ?? 'Lainnya',
+                      'product_name': item['product_name'] ?? 'Unknown',
+                      'qty': item['qty'] ?? 0,
+                      'variants': item['variants'] ?? [],
+                    };
+                  }
+                  return {
+                    'category_name': 'Lainnya',
+                    'product_name': 'Unknown',
+                    'qty': 0,
+                    'variants': [],
+                  };
+                }).toList()
+                as List<Map<String, dynamic>>;
 
         final checkerText = CheckerFormatter.formatCheckerSummary(
           orderNumber: _customerNameController.text.isEmpty
@@ -869,8 +927,8 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
       // GROUP items by product + variant combination
       final Map<String, CartItem> groupedItems = {};
       for (var item in newItems) {
-        final key =
-            item.generateKey(); // This generates unique key with variants
+        final key = item
+            .generateKey(); // This generates unique key with variants
         if (groupedItems.containsKey(key)) {
           // Merge quantities
           groupedItems[key]!.quantity += item.quantity;
@@ -914,8 +972,9 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
       int totalSkipped = 0;
 
       for (var item in uniqueItems) {
-        final categoryName =
-            (item.categoryName ?? 'Uncategorized').toString().trim();
+        final categoryName = (item.categoryName ?? 'Uncategorized')
+            .toString()
+            .trim();
         final productName = item.productName;
         final qty = item.quantity;
         final notes = item.note;
@@ -960,16 +1019,20 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
               final addedItems = updateResponse['data'] as List;
               // Find matching item dalam added items response
               try {
-                final matchedApiItem = addedItems.firstWhere((apiItem) =>
-                    apiItem['product_name']?.toString().toLowerCase() ==
-                        productName.toLowerCase() &&
-                    apiItem['qty'] == qty);
+                final matchedApiItem = addedItems.firstWhere(
+                  (apiItem) =>
+                      apiItem['product_name']?.toString().toLowerCase() ==
+                          productName.toLowerCase() &&
+                      apiItem['qty'] == qty,
+                );
                 itemVariants = matchedApiItem['variants'];
                 debugPrint(
-                    '🍳 [KITCHEN VARIANTS] Found variants dari API: $itemVariants');
+                  '🍳 [KITCHEN VARIANTS] Found variants dari API: $itemVariants',
+                );
               } catch (e) {
                 debugPrint(
-                    '🍳 [KITCHEN VARIANTS] No matching item found in API response');
+                  '🍳 [KITCHEN VARIANTS] No matching item found in API response',
+                );
               }
             }
 
@@ -1096,7 +1159,9 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
     // Remove image markers from text (thermal printers can't handle remote images easily)
     String cleanText = text;
     cleanText = cleanText.replaceAll(
-        RegExp(r'\[IMAGE_START\].*?\[IMAGE_END\]', dotAll: true), '');
+      RegExp(r'\[IMAGE_START\].*?\[IMAGE_END\]', dotAll: true),
+      '',
+    );
 
     // Add text content
     bytes.addAll(cleanText.codeUnits);
@@ -1224,7 +1289,8 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
 
         // Store the added items response for printing later
         debugPrint(
-            '📋 [ADD ITEMS RESPONSE] Items added: ${updateResponse['data']}');
+          '📋 [ADD ITEMS RESPONSE] Items added: ${updateResponse['data']}',
+        );
       } else {
         // Check if order is PROCESSING - only send order data, no order_details
         if (_orderDishStatus == 'PROCESSING') {
@@ -1344,9 +1410,7 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
                   .map((v) => '${v['group_name']}: ${v['option_name']}')
                   .where((s) => s.isNotEmpty)
                   .toList();
-              debugPrint(
-                '✅ [ENRICH] Variants found: $variantDisplays',
-              );
+              debugPrint('✅ [ENRICH] Variants found: $variantDisplays');
             }
 
             debugPrint(
@@ -1374,8 +1438,8 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
           // Direct amounts structure
           updatedTotalAmount =
               (responseData['amounts']['grand_total'] as num?)?.toInt() ??
-                  (responseData['amounts']['total'] as num?)?.toInt() ??
-                  0;
+              (responseData['amounts']['total'] as num?)?.toInt() ??
+              0;
           debugPrint('💰 Using direct amounts structure: $updatedTotalAmount');
         } else if (responseData['total_amount'] != null) {
           // Legacy fallback
@@ -1874,8 +1938,8 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
                               setState(() {
                                 selectedMethod = 'Tunai';
                                 if (amountController.text.isEmpty) {
-                                  amountController.text =
-                                      totalAmount.toString();
+                                  amountController.text = totalAmount
+                                      .toString();
                                 }
                               });
                             },
@@ -1894,8 +1958,8 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
                                   onTap: () {
                                     setState(() {
                                       selectedMethod = 'Debit';
-                                      amountController.text =
-                                          totalAmount.toString();
+                                      amountController.text = totalAmount
+                                          .toString();
                                     });
                                   },
                                 ),
@@ -1911,8 +1975,8 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
                                   onTap: () {
                                     setState(() {
                                       selectedMethod = 'Credit';
-                                      amountController.text =
-                                          totalAmount.toString();
+                                      amountController.text = totalAmount
+                                          .toString();
                                     });
                                   },
                                 ),
@@ -1933,8 +1997,8 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
                                   onTap: () {
                                     setState(() {
                                       selectedMethod = 'QrisSibayar';
-                                      amountController.text =
-                                          totalAmount.toString();
+                                      amountController.text = totalAmount
+                                          .toString();
                                     });
                                   },
                                 ),
@@ -1950,8 +2014,8 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
                                   onTap: () {
                                     setState(() {
                                       selectedMethod = 'QrisBCA';
-                                      amountController.text =
-                                          totalAmount.toString();
+                                      amountController.text = totalAmount
+                                          .toString();
                                     });
                                   },
                                 ),
@@ -1972,8 +2036,8 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
                                   onTap: () {
                                     setState(() {
                                       selectedMethod = 'Gopay';
-                                      amountController.text =
-                                          totalAmount.toString();
+                                      amountController.text = totalAmount
+                                          .toString();
                                     });
                                   },
                                 ),
@@ -1989,8 +2053,8 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
                                   onTap: () {
                                     setState(() {
                                       selectedMethod = 'Ovo';
-                                      amountController.text =
-                                          totalAmount.toString();
+                                      amountController.text = totalAmount
+                                          .toString();
                                     });
                                   },
                                 ),
@@ -2011,8 +2075,8 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
                                   onTap: () {
                                     setState(() {
                                       selectedMethod = 'ShopeePay';
-                                      amountController.text =
-                                          totalAmount.toString();
+                                      amountController.text = totalAmount
+                                          .toString();
                                     });
                                   },
                                 ),
@@ -2028,8 +2092,8 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
                                   onTap: () {
                                     setState(() {
                                       selectedMethod = 'Transfer';
-                                      amountController.text =
-                                          totalAmount.toString();
+                                      amountController.text = totalAmount
+                                          .toString();
                                     });
                                   },
                                 ),
@@ -2092,7 +2156,8 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
                                     const SizedBox(height: 12),
                                     Builder(
                                       builder: (context) {
-                                        final amount = int.tryParse(
+                                        final amount =
+                                            int.tryParse(
                                               amountController.text,
                                             ) ??
                                             0;
@@ -2138,9 +2203,11 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
                                                         fontSize: 12,
                                                         color: change >= 0
                                                             ? Colors
-                                                                .green.shade700
+                                                                  .green
+                                                                  .shade700
                                                             : Colors
-                                                                .red.shade700,
+                                                                  .red
+                                                                  .shade700,
                                                         fontWeight:
                                                             FontWeight.w600,
                                                       ),
@@ -2157,9 +2224,11 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
                                                             FontWeight.bold,
                                                         color: change >= 0
                                                             ? Colors
-                                                                .green.shade700
+                                                                  .green
+                                                                  .shade700
                                                             : Colors
-                                                                .red.shade700,
+                                                                  .red
+                                                                  .shade700,
                                                       ),
                                                     ),
                                                   ],
@@ -2416,13 +2485,78 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          widget.isAddItemsMode
-              ? 'Tambah Pesanan'
-              : _orderDishStatus == 'PROCESSING'
-                  ? 'Transfer Meja'
-                  : 'Edit Pesanan',
+        title: Consumer<LanguageProvider>(
+          builder: (context, languageProvider, _) {
+            final locale = languageProvider.currentLanguage;
+            return Text(
+              widget.isAddItemsMode
+                  ? AppLocalizations.get('add_items_title', locale)
+                  : _orderDishStatus == 'PROCESSING'
+                  ? AppLocalizations.get('transfer_table_title', locale)
+                  : AppLocalizations.get('edit_order_title', locale),
+            );
+          },
         ),
+        actions: [
+          // Language Selection Button
+          Consumer<LanguageProvider>(
+            builder: (context, languageProvider, _) {
+              return PopupMenuButton<String>(
+                icon: const Icon(Icons.language),
+                tooltip: 'Pilih Bahasa',
+                onSelected: (String value) {
+                  final langCode = value == 'Indonesia'
+                      ? 'id'
+                      : value == '中文 (Traditional)'
+                      ? 'zh'
+                      : 'id';
+                  context.read<LanguageProvider>().setLanguage(langCode);
+
+                  final langName = value == 'Indonesia'
+                      ? 'Bahasa Indonesia'
+                      : value == '中文 (Traditional)'
+                      ? '繁體中文'
+                      : value;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        AppLocalizations.get(
+                          'language_changed',
+                          languageProvider.currentLanguage,
+                          params: {'lang': langName},
+                        ),
+                      ),
+                      duration: const Duration(seconds: 2),
+                    ),
+                  );
+                  debugPrint('🌐 Language changed to: $value ($langCode)');
+                },
+                itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
+                  const PopupMenuItem<String>(
+                    value: 'Indonesia',
+                    child: Row(
+                      children: [
+                        Text('🇮🇩'),
+                        SizedBox(width: 12),
+                        Text('Bahasa Indonesia'),
+                      ],
+                    ),
+                  ),
+                  const PopupMenuItem<String>(
+                    value: '中文 (Traditional)',
+                    child: Row(
+                      children: [
+                        Text('🇨🇳'),
+                        SizedBox(width: 12),
+                        Text('繁體中文'),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ],
       ),
       body: Row(
         children: [
@@ -2450,23 +2584,295 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
     final isProcessingOrder =
         _orderDishStatus == 'PROCESSING' && !widget.isAddItemsMode;
 
-    return Container(
-      decoration: BoxDecoration(
-        border: Border(right: BorderSide(color: Colors.grey[300]!)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+    return Consumer<LanguageProvider>(
+      builder: (context, languageProvider, _) {
+        final locale = languageProvider.currentLanguage;
+
+        return Container(
+          decoration: BoxDecoration(
+            border: Border(right: BorderSide(color: Colors.grey[300]!)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'Produk',
-                      style: TextStyle(
+                    Row(
+                      children: [
+                        Text(
+                          AppLocalizations.get('products', locale),
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        if (isProcessingOrder) ...[
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.orange[100],
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: Colors.orange[300]!),
+                            ),
+                            child: Text(
+                              'DIPROSES - Tidak dapat menambah produk',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.orange[700],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _searchController,
+                      enabled: !isProcessingOrder,
+                      decoration: InputDecoration(
+                        hintText: isProcessingOrder
+                            ? AppLocalizations.get(
+                                'cannot_add_products',
+                                locale,
+                              )
+                            : AppLocalizations.get('search_products', locale),
+                        prefixIcon: Icon(
+                          Icons.search,
+                          color: isProcessingOrder ? Colors.grey : null,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        filled: isProcessingOrder,
+                        fillColor: isProcessingOrder ? Colors.grey[100] : null,
+                      ),
+                      onChanged: isProcessingOrder
+                          ? null
+                          : (value) {
+                              context.read<ProductBloc>().add(
+                                LoadProducts(
+                                  search: value.isEmpty ? null : value,
+                                ),
+                              );
+                            },
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: isProcessingOrder
+                    ? Center(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.lock_outline,
+                              size: 64,
+                              color: Colors.orange[400],
+                            ),
+                            const SizedBox(height: 16),
+                            Text(
+                              'Pesanan Sedang Diproses',
+                              style: TextStyle(
+                                color: Colors.orange[700],
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              'Tidak dapat menambah produk\nsaat pesanan sedang diproses',
+                              style: TextStyle(color: Colors.grey[600]),
+                              textAlign: TextAlign.center,
+                            ),
+                          ],
+                        ),
+                      )
+                    : BlocBuilder<ProductBloc, ProductState>(
+                        builder: (context, state) {
+                          if (state is ProductLoading) {
+                            return const Center(
+                              child: CircularProgressIndicator(),
+                            );
+                          } else if (state is ProductLoaded) {
+                            if (state.products.isEmpty) {
+                              return Center(
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(
+                                      Icons.inventory_2_outlined,
+                                      size: 64,
+                                      color: Colors.grey[400],
+                                    ),
+                                    const SizedBox(height: 16),
+                                    Text(
+                                      'Tidak ada produk',
+                                      style: TextStyle(color: Colors.grey[600]),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            }
+
+                            // Group products by category
+                            final Map<String, List<Product>>
+                            productsByCategory = {};
+                            for (var product in state.products) {
+                              if (!productsByCategory.containsKey(
+                                product.categoryName,
+                              )) {
+                                productsByCategory[product.categoryName] = [];
+                              }
+                              productsByCategory[product.categoryName]!.add(
+                                product,
+                              );
+                            }
+
+                            // Sort categories alphabetically
+                            final sortedCategories =
+                                productsByCategory.keys.toList()..sort();
+
+                            // Show category grid
+                            return GridView.builder(
+                              padding: const EdgeInsets.all(12),
+                              gridDelegate:
+                                  const SliverGridDelegateWithFixedCrossAxisCount(
+                                    crossAxisCount: 3,
+                                    childAspectRatio: 1.0,
+                                    crossAxisSpacing: 8,
+                                    mainAxisSpacing: 8,
+                                  ),
+                              itemCount: sortedCategories.length,
+                              itemBuilder: (context, index) {
+                                final categoryName = sortedCategories[index];
+                                final products =
+                                    productsByCategory[categoryName]!;
+
+                                return InkWell(
+                                  onTap: isProcessingOrder
+                                      ? null
+                                      : () {
+                                          Navigator.push(
+                                            context,
+                                            MaterialPageRoute(
+                                              builder: (context) =>
+                                                  CategoryProductsEditPage(
+                                                    categoryName: categoryName,
+                                                    products: products,
+                                                    currencyFormat:
+                                                        currencyFormat,
+                                                    onAddToCart: _addToCart,
+                                                    onRemoveFromCart:
+                                                        _removeFromCart,
+                                                  ),
+                                            ),
+                                          );
+                                        },
+                                  child: Card(
+                                    elevation: 1,
+                                    color: Colors.grey[50],
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                      side: BorderSide(
+                                        color: Colors.grey[200]!,
+                                        width: 1,
+                                      ),
+                                    ),
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(8),
+                                      child: Column(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Container(
+                                            padding: const EdgeInsets.all(6),
+                                            decoration: BoxDecoration(
+                                              color: Colors.blue[50],
+                                              borderRadius:
+                                                  BorderRadius.circular(6),
+                                            ),
+                                            child: Icon(
+                                              Icons.restaurant_menu,
+                                              size: 24,
+                                              color: Colors.blue[700],
+                                            ),
+                                          ),
+                                          const SizedBox(height: 6),
+                                          Flexible(
+                                            child: Text(
+                                              categoryName,
+                                              style: const TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                              textAlign: TextAlign.center,
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            '${products.length} produk',
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              color: Colors.grey[600],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              },
+                            );
+                          }
+                          return const SizedBox();
+                        },
+                      ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildOrderItemsSection(NumberFormat currencyFormat) {
+    final isProcessingOrder =
+        _orderDishStatus == 'PROCESSING' && !widget.isAddItemsMode;
+
+    return Consumer<LanguageProvider>(
+      builder: (context, languageProvider, _) {
+        final locale = languageProvider.currentLanguage;
+
+        return Container(
+          decoration: BoxDecoration(
+            border: Border(right: BorderSide(color: Colors.grey[300]!)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Row(
+                  children: [
+                    Text(
+                      AppLocalizations.get('order_list', locale),
+                      style: const TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.bold,
                       ),
@@ -2484,7 +2890,7 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
                           border: Border.all(color: Colors.orange[300]!),
                         ),
                         child: Text(
-                          'DIPROSES - Tidak dapat menambah produk',
+                          'DIPROSES - Qty tidak dapat diubah',
                           style: TextStyle(
                             fontSize: 10,
                             fontWeight: FontWeight.bold,
@@ -2495,291 +2901,57 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
                     ],
                   ],
                 ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _searchController,
-                  enabled: !isProcessingOrder,
-                  decoration: InputDecoration(
-                    hintText: isProcessingOrder
-                        ? 'Produk tidak dapat ditambah saat diproses'
-                        : 'Cari produk...',
-                    prefixIcon: Icon(
-                      Icons.search,
-                      color: isProcessingOrder ? Colors.grey : null,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                    filled: isProcessingOrder,
-                    fillColor: isProcessingOrder ? Colors.grey[100] : null,
-                  ),
-                  onChanged: isProcessingOrder
-                      ? null
-                      : (value) {
-                          context.read<ProductBloc>().add(
-                                LoadProducts(
-                                    search: value.isEmpty ? null : value),
-                              );
-                        },
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: isProcessingOrder
-                ? Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.lock_outline,
-                          size: 64,
-                          color: Colors.orange[400],
-                        ),
-                        const SizedBox(height: 16),
-                        Text(
-                          'Pesanan Sedang Diproses',
-                          style: TextStyle(
-                            color: Colors.orange[700],
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          'Tidak dapat menambah produk\nsaat pesanan sedang diproses',
-                          style: TextStyle(color: Colors.grey[600]),
-                          textAlign: TextAlign.center,
-                        ),
-                      ],
-                    ),
-                  )
-                : BlocBuilder<ProductBloc, ProductState>(
-                    builder: (context, state) {
-                      if (state is ProductLoading) {
-                        return const Center(child: CircularProgressIndicator());
-                      } else if (state is ProductLoaded) {
-                        if (state.products.isEmpty) {
-                          return Center(
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(
-                                  Icons.inventory_2_outlined,
-                                  size: 64,
-                                  color: Colors.grey[400],
-                                ),
-                                const SizedBox(height: 16),
-                                Text(
-                                  'Tidak ada produk',
-                                  style: TextStyle(color: Colors.grey[600]),
-                                ),
-                              ],
+              ),
+              Expanded(
+                child: _cart.isEmpty
+                    ? Center(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.shopping_cart_outlined,
+                              size: 64,
+                              color: Colors.grey[400],
                             ),
-                          );
-                        }
-
-                        // Group products by category
-                        final Map<String, List<Product>> productsByCategory =
-                            {};
-                        for (var product in state.products) {
-                          if (!productsByCategory.containsKey(
-                            product.categoryName,
-                          )) {
-                            productsByCategory[product.categoryName] = [];
-                          }
-                          productsByCategory[product.categoryName]!.add(
-                            product,
-                          );
-                        }
-
-                        // Sort categories alphabetically
-                        final sortedCategories =
-                            productsByCategory.keys.toList()..sort();
-
-                        // Show category grid
-                        return GridView.builder(
-                          padding: const EdgeInsets.all(12),
-                          gridDelegate:
-                              const SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: 3,
-                            childAspectRatio: 1.0,
-                            crossAxisSpacing: 8,
-                            mainAxisSpacing: 8,
-                          ),
-                          itemCount: sortedCategories.length,
-                          itemBuilder: (context, index) {
-                            final categoryName = sortedCategories[index];
-                            final products = productsByCategory[categoryName]!;
-
-                            return InkWell(
-                              onTap: isProcessingOrder
-                                  ? null
-                                  : () {
-                                      Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (context) =>
-                                              CategoryProductsEditPage(
-                                            categoryName: categoryName,
-                                            products: products,
-                                            currencyFormat: currencyFormat,
-                                            onAddToCart: _addToCart,
-                                            onRemoveFromCart: _removeFromCart,
-                                          ),
-                                        ),
-                                      );
-                                    },
-                              child: Card(
-                                elevation: 1,
-                                color: Colors.grey[50],
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                  side: BorderSide(
-                                    color: Colors.grey[200]!,
-                                    width: 1,
-                                  ),
-                                ),
-                                child: Padding(
-                                  padding: const EdgeInsets.all(8),
-                                  child: Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Container(
-                                        padding: const EdgeInsets.all(6),
-                                        decoration: BoxDecoration(
-                                          color: Colors.blue[50],
-                                          borderRadius: BorderRadius.circular(
-                                            6,
-                                          ),
-                                        ),
-                                        child: Icon(
-                                          Icons.restaurant_menu,
-                                          size: 24,
-                                          color: Colors.blue[700],
-                                        ),
-                                      ),
-                                      const SizedBox(height: 6),
-                                      Flexible(
-                                        child: Text(
-                                          categoryName,
-                                          style: const TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                          textAlign: TextAlign.center,
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        '${products.length} produk',
-                                        style: TextStyle(
-                                          fontSize: 10,
-                                          color: Colors.grey[600],
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            );
-                          },
-                        );
-                      }
-                      return const SizedBox();
-                    },
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildOrderItemsSection(NumberFormat currencyFormat) {
-    final isProcessingOrder =
-        _orderDishStatus == 'PROCESSING' && !widget.isAddItemsMode;
-
-    return Container(
-      decoration: BoxDecoration(
-        border: Border(right: BorderSide(color: Colors.grey[300]!)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                const Text(
-                  'Daftar Pesanan',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                ),
-                if (isProcessingOrder) ...[
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.orange[100],
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: Colors.orange[300]!),
-                    ),
-                    child: Text(
-                      'DIPROSES - Qty tidak dapat diubah',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.orange[700],
+                            const SizedBox(height: 16),
+                            Text(
+                              AppLocalizations.get('no_orders', locale),
+                              style: TextStyle(color: Colors.grey[600]),
+                            ),
+                          ],
+                        ),
+                      )
+                    : ListView.builder(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        itemCount: _cart.length,
+                        itemBuilder: (context, index) {
+                          final cartItem = _cart.values.elementAt(index);
+                          return _buildOrderItemCard(cartItem, currencyFormat);
+                        },
                       ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
+              ),
+            ],
           ),
-          Expanded(
-            child: _cart.isEmpty
-                ? Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.shopping_cart_outlined,
-                          size: 64,
-                          color: Colors.grey[400],
-                        ),
-                        const SizedBox(height: 16),
-                        Text(
-                          'Belum ada pesanan',
-                          style: TextStyle(color: Colors.grey[600]),
-                        ),
-                      ],
-                    ),
-                  )
-                : ListView.builder(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    itemCount: _cart.length,
-                    itemBuilder: (context, index) {
-                      final cartItem = _cart.values.elementAt(index);
-                      return _buildOrderItemCard(cartItem, currencyFormat);
-                    },
-                  ),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 
   Widget _buildOrderItemCard(CartItem cartItem, NumberFormat currencyFormat) {
+    return Consumer<LanguageProvider>(
+      builder: (context, languageProvider, _) {
+        final locale = languageProvider.currentLanguage;
+
+        return _buildOrderItemCardContent(cartItem, currencyFormat, locale);
+      },
+    );
+  }
+
+  Widget _buildOrderItemCardContent(
+    CartItem cartItem,
+    NumberFormat currencyFormat,
+    String locale,
+  ) {
     debugPrint('🔍 Building card for: ${cartItem.productName}');
     debugPrint('   - Variants: ${cartItem.selectedVariants}');
     debugPrint('   - Variant names: ${cartItem.variantNames}');
@@ -2808,18 +2980,18 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
                               fit: BoxFit.cover,
                               loadingBuilder:
                                   (context, child, loadingProgress) {
-                                if (loadingProgress == null) return child;
-                                return Container(
-                                  width: 50,
-                                  height: 50,
-                                  color: Colors.grey[200],
-                                  child: const Center(
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  ),
-                                );
-                              },
+                                    if (loadingProgress == null) return child;
+                                    return Container(
+                                      width: 50,
+                                      height: 50,
+                                      color: Colors.grey[200],
+                                      child: const Center(
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      ),
+                                    );
+                                  },
                               errorBuilder: (context, error, stackTrace) {
                                 return Container(
                                   width: 50,
@@ -2990,7 +3162,8 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           IconButton(
-                            onPressed: (_orderDishStatus == 'PROCESSING' &&
+                            onPressed:
+                                (_orderDishStatus == 'PROCESSING' &&
                                     !widget.isAddItemsMode)
                                 ? null
                                 : () {
@@ -3002,17 +3175,16 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
                                     // In add items mode, don't allow reducing below original quantity
                                     if (widget.isAddItemsMode &&
                                         currentQty <= originalQty) {
-                                      ScaffoldMessenger.of(
-                                        context,
-                                      ).showSnackBar(
-                                        const SnackBar(
-                                          content: Text(
-                                            'Tidak dapat mengurangi qty item yang sudah ada. Gunakan tombol hapus untuk menghapus seluruh item.',
-                                          ),
-                                          backgroundColor: Colors.orange,
-                                          duration: Duration(seconds: 3),
-                                        ),
-                                      );
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                            const SnackBar(
+                                              content: Text(
+                                                'Tidak dapat mengurangi qty item yang sudah ada. Gunakan tombol hapus untuk menghapus seluruh item.',
+                                              ),
+                                              backgroundColor: Colors.orange,
+                                              duration: Duration(seconds: 3),
+                                            ),
+                                          );
                                       return;
                                     }
 
@@ -3075,7 +3247,8 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
                             ),
                           ),
                           IconButton(
-                            onPressed: (_orderDishStatus == 'PROCESSING' &&
+                            onPressed:
+                                (_orderDishStatus == 'PROCESSING' &&
                                     !widget.isAddItemsMode)
                                 ? null
                                 : () {
@@ -3092,14 +3265,14 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
                             style: IconButton.styleFrom(
                               backgroundColor:
                                   (_orderDishStatus == 'PROCESSING' &&
-                                          !widget.isAddItemsMode)
-                                      ? Colors.grey[300]
-                                      : Colors.blue,
+                                      !widget.isAddItemsMode)
+                                  ? Colors.grey[300]
+                                  : Colors.blue,
                               foregroundColor:
                                   (_orderDishStatus == 'PROCESSING' &&
-                                          !widget.isAddItemsMode)
-                                      ? Colors.grey[500]
-                                      : Colors.white,
+                                      !widget.isAddItemsMode)
+                                  ? Colors.grey[500]
+                                  : Colors.white,
                             ),
                           ),
                         ],
@@ -3189,9 +3362,9 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
                 ),
                 child: Row(
                   children: [
-                    const Text(
-                      'Catatan: ',
-                      style: TextStyle(
+                    Text(
+                      AppLocalizations.get('note_label', locale),
+                      style: const TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 12,
                       ),
@@ -3210,21 +3383,24 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
             TextButton.icon(
               onPressed:
                   (_orderDishStatus == 'PROCESSING' && !widget.isAddItemsMode)
-                      ? null
-                      : () => _showNoteDialog(cartItem),
+                  ? null
+                  : () => _showNoteDialog(cartItem),
               icon: Icon(
                 Icons.edit,
                 size: 14,
                 color:
                     (_orderDishStatus == 'PROCESSING' && !widget.isAddItemsMode)
-                        ? Colors.grey
-                        : null,
+                    ? Colors.grey
+                    : null,
               ),
               label: Text(
-                cartItem.note.isEmpty ? 'Tambahkan Catatan' : 'Edit Catatan',
+                cartItem.note.isEmpty
+                    ? AppLocalizations.get('add_note', locale)
+                    : AppLocalizations.get('edit_note', locale),
                 style: TextStyle(
                   fontSize: 12,
-                  color: (_orderDishStatus == 'PROCESSING' &&
+                  color:
+                      (_orderDishStatus == 'PROCESSING' &&
                           !widget.isAddItemsMode)
                       ? Colors.grey
                       : null,
@@ -3233,8 +3409,8 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
               style: TextButton.styleFrom(
                 foregroundColor:
                     (_orderDishStatus == 'PROCESSING' && !widget.isAddItemsMode)
-                        ? Colors.grey
-                        : Colors.blue,
+                    ? Colors.grey
+                    : Colors.blue,
                 padding: EdgeInsets.zero,
                 minimumSize: Size.zero,
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -3247,480 +3423,565 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
   }
 
   Widget _buildPaymentSection(NumberFormat currencyFormat) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Detail Pesanan',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-              ),
-            ],
-          ),
-        ),
-        Expanded(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _customerNameController,
-                        enabled: !widget.isAddItemsMode,
-                        decoration: InputDecoration(
-                          labelText: widget.isAddItemsMode
-                              ? 'Nama Customer (Opsional)'
-                              : 'Nama Customer *',
-                          border: const OutlineInputBorder(),
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 12,
-                          ),
-                          filled: widget.isAddItemsMode,
-                          fillColor:
-                              widget.isAddItemsMode ? Colors.grey[100] : null,
-                          hintText: widget.isAddItemsMode
-                              ? 'Tidak dapat diubah saat tambah pesanan'
-                              : null,
-                        ),
-                      ),
+    return Consumer<LanguageProvider>(
+      builder: (context, languageProvider, _) {
+        final locale = languageProvider.currentLanguage;
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    AppLocalizations.get('order_details', locale),
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextField(
-                        controller: _customerPhoneController,
-                        enabled: !widget.isAddItemsMode,
-                        decoration: InputDecoration(
-                          labelText: widget.isAddItemsMode
-                              ? 'Nomor WA (Opsional)'
-                              : 'Nomor WA *',
-                          border: const OutlineInputBorder(),
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 12,
-                          ),
-                          filled: widget.isAddItemsMode,
-                          fillColor:
-                              widget.isAddItemsMode ? Colors.grey[100] : null,
-                          hintText: widget.isAddItemsMode
-                              ? 'Tidak dapat diubah saat tambah pesanan'
-                              : null,
-                        ),
-                        keyboardType: TextInputType.phone,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _tableNumberController,
-                        enabled: !widget.isAddItemsMode,
-                        decoration: InputDecoration(
-                          labelText: 'Nomor Meja *',
-                          border: const OutlineInputBorder(),
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 12,
-                          ),
-                          filled: widget.isAddItemsMode,
-                          fillColor:
-                              widget.isAddItemsMode ? Colors.grey[100] : null,
-                          hintText: widget.isAddItemsMode
-                              ? 'Tidak dapat diubah saat tambah pesanan'
-                              : null,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextField(
-                        controller: _notesController,
-                        enabled: !widget.isAddItemsMode,
-                        decoration: InputDecoration(
-                          labelText: 'Catatan Order',
-                          border: const OutlineInputBorder(),
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 12,
-                          ),
-                          filled: widget.isAddItemsMode,
-                          fillColor:
-                              widget.isAddItemsMode ? Colors.grey[100] : null,
-                          hintText: widget.isAddItemsMode
-                              ? 'Tidak dapat diubah saat tambah pesanan'
-                              : null,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _promoCodeController,
-                  enabled: !widget.isAddItemsMode,
-                  decoration: InputDecoration(
-                    labelText: 'Kode Promo',
-                    border: const OutlineInputBorder(),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 12,
-                    ),
-                    filled: widget.isAddItemsMode,
-                    fillColor: widget.isAddItemsMode ? Colors.grey[100] : null,
-                    hintText: widget.isAddItemsMode
-                        ? 'Tidak dapat diubah saat tambah pesanan'
-                        : null,
-                    suffixIcon: widget.isAddItemsMode
-                        ? null
-                        : TextButton(
-                            onPressed: _validatePromoCode,
-                            child: const Text('Pakai'),
-                          ),
                   ),
-                  onChanged: widget.isAddItemsMode
-                      ? null
-                      : (_) {
-                          // Reset promo when code changes
-                          if (_appliedPromo != null) {
-                            setState(() {
-                              _appliedPromo = null;
-                            });
-                          }
-                        },
-                ),
-                if (_appliedPromo != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: Colors.green.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: Colors.green),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(
-                            Icons.check_circle,
-                            color: Colors.green,
-                            size: 20,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  _appliedPromo!.name,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 14,
-                                  ),
-                                ),
-                                Text(
-                                  _appliedPromo!.description,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: Colors.grey[700],
-                                  ),
-                                ),
-                              ],
+                ],
+              ),
+            ),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _customerNameController,
+                            enabled: !widget.isAddItemsMode,
+                            decoration: InputDecoration(
+                              labelText: widget.isAddItemsMode
+                                  ? AppLocalizations.get(
+                                      'customer_name',
+                                      locale,
+                                    )
+                                  : '${AppLocalizations.get('customer_name', locale)} *',
+                              border: const OutlineInputBorder(),
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 12,
+                              ),
+                              filled: widget.isAddItemsMode,
+                              fillColor: widget.isAddItemsMode
+                                  ? Colors.grey[100]
+                                  : null,
+                              hintText: widget.isAddItemsMode
+                                  ? AppLocalizations.get(
+                                      'cannot_add_products',
+                                      locale,
+                                    )
+                                  : null,
                             ),
                           ),
-                          if (!widget.isAddItemsMode)
-                            IconButton(
-                              icon: const Icon(Icons.close, size: 18),
-                              onPressed: () {
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: _customerPhoneController,
+                            enabled: !widget.isAddItemsMode,
+                            decoration: InputDecoration(
+                              labelText: widget.isAddItemsMode
+                                  ? AppLocalizations.get(
+                                      'customer_phone',
+                                      locale,
+                                    )
+                                  : '${AppLocalizations.get('customer_phone', locale)} *',
+                              border: const OutlineInputBorder(),
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 12,
+                              ),
+                              filled: widget.isAddItemsMode,
+                              fillColor: widget.isAddItemsMode
+                                  ? Colors.grey[100]
+                                  : null,
+                              hintText: widget.isAddItemsMode
+                                  ? AppLocalizations.get(
+                                      'cannot_add_products',
+                                      locale,
+                                    )
+                                  : null,
+                            ),
+                            keyboardType: TextInputType.phone,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _tableNumberController,
+                            enabled: !widget.isAddItemsMode,
+                            decoration: InputDecoration(
+                              labelText:
+                                  '${AppLocalizations.get('table_number', locale)} *',
+                              border: const OutlineInputBorder(),
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 12,
+                              ),
+                              filled: widget.isAddItemsMode,
+                              fillColor: widget.isAddItemsMode
+                                  ? Colors.grey[100]
+                                  : null,
+                              hintText: widget.isAddItemsMode
+                                  ? AppLocalizations.get(
+                                      'cannot_add_products',
+                                      locale,
+                                    )
+                                  : null,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: _notesController,
+                            enabled: !widget.isAddItemsMode,
+                            decoration: InputDecoration(
+                              labelText: AppLocalizations.get('notes', locale),
+                              border: const OutlineInputBorder(),
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 12,
+                              ),
+                              filled: widget.isAddItemsMode,
+                              fillColor: widget.isAddItemsMode
+                                  ? Colors.grey[100]
+                                  : null,
+                              hintText: widget.isAddItemsMode
+                                  ? AppLocalizations.get(
+                                      'cannot_add_products',
+                                      locale,
+                                    )
+                                  : null,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _promoCodeController,
+                      enabled: !widget.isAddItemsMode,
+                      decoration: InputDecoration(
+                        labelText: AppLocalizations.get('promo_code', locale),
+                        border: const OutlineInputBorder(),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 12,
+                        ),
+                        filled: widget.isAddItemsMode,
+                        fillColor: widget.isAddItemsMode
+                            ? Colors.grey[100]
+                            : null,
+                        hintText: widget.isAddItemsMode
+                            ? AppLocalizations.get(
+                                'cannot_add_products',
+                                locale,
+                              )
+                            : null,
+                        suffixIcon: widget.isAddItemsMode
+                            ? null
+                            : TextButton(
+                                onPressed: _validatePromoCode,
+                                child: Text(
+                                  AppLocalizations.get('apply', locale),
+                                ),
+                              ),
+                      ),
+                      onChanged: widget.isAddItemsMode
+                          ? null
+                          : (_) {
+                              if (_appliedPromo != null) {
                                 setState(() {
                                   _appliedPromo = null;
-                                  _promoCodeController.clear();
                                 });
-                              },
-                              style: IconButton.styleFrom(
-                                backgroundColor: Colors.red.withValues(
-                                  alpha: 0.1,
-                                ),
-                                foregroundColor: Colors.red,
-                              ),
-                            ),
-                        ],
-                      ),
+                              }
+                            },
                     ),
-                  ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _referralCodeController,
-                  enabled: !widget.isAddItemsMode &&
-                      !(_orderDishStatus == 'PROCESSING' &&
-                          !widget.isAddItemsMode),
-                  decoration: InputDecoration(
-                    labelText: 'Kode Referal (Opsional)',
-                    hintText: widget.isAddItemsMode
-                        ? 'Tidak dapat diubah saat tambah pesanan'
-                        : (_orderDishStatus == 'PROCESSING' &&
-                                !widget.isAddItemsMode)
-                            ? 'Tidak dapat diubah saat diproses'
-                            : 'Masukkan kode referal',
-                    border: const OutlineInputBorder(),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 12,
-                    ),
-                    filled: widget.isAddItemsMode ||
-                        (_orderDishStatus == 'PROCESSING' &&
-                            !widget.isAddItemsMode),
-                    fillColor: (widget.isAddItemsMode ||
-                            (_orderDishStatus == 'PROCESSING' &&
-                                !widget.isAddItemsMode))
-                        ? Colors.grey[100]
-                        : null,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    const Text(
-                      'Metode Pesanan',
-                      style: TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                    if (_orderDishStatus == 'PROCESSING' &&
-                        !widget.isAddItemsMode) ...[
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.grey[200],
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          'TERKUNCI',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.grey[600],
+                    if (_appliedPromo != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: Colors.green.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: Colors.green),
                           ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        onPressed: (_orderDishStatus == 'PROCESSING' &&
-                                !widget.isAddItemsMode)
-                            ? null
-                            : () => setState(() => _orderMethod = 'DINE_IN'),
-                        icon: const Icon(Icons.restaurant),
-                        label: const Text('Dine In'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: (_orderDishStatus == 'PROCESSING' &&
-                                  !widget.isAddItemsMode)
-                              ? Colors.grey[300]
-                              : _orderMethod == 'DINE_IN'
-                                  ? Colors.blue
-                                  : Colors.grey[300],
-                          foregroundColor: (_orderDishStatus == 'PROCESSING' &&
-                                  !widget.isAddItemsMode)
-                              ? Colors.grey[500]
-                              : _orderMethod == 'DINE_IN'
-                                  ? Colors.white
-                                  : Colors.black,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        onPressed: (_orderDishStatus == 'PROCESSING' &&
-                                !widget.isAddItemsMode)
-                            ? null
-                            : () => setState(() => _orderMethod = 'TAKE_AWAY'),
-                        icon: const Icon(Icons.shopping_bag),
-                        label: const Text('Take Away'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: (_orderDishStatus == 'PROCESSING' &&
-                                  !widget.isAddItemsMode)
-                              ? Colors.grey[300]
-                              : _orderMethod == 'TAKE_AWAY'
-                                  ? Colors.blue
-                                  : Colors.grey[300],
-                          foregroundColor: (_orderDishStatus == 'PROCESSING' &&
-                                  !widget.isAddItemsMode)
-                              ? Colors.grey[500]
-                              : _orderMethod == 'TAKE_AWAY'
-                                  ? Colors.white
-                                  : Colors.black,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 24),
-                BlocBuilder<TaxBloc, TaxState>(
-                  builder: (context, taxState) {
-                    if (taxState is TaxLoaded && taxState.taxRules.isNotEmpty) {
-                      // Update active taxes from loaded taxes
-                      WidgetsBinding.instance.addPostFrameCallback((_) {
-                        if (mounted) {
-                          final newTaxes = taxState.taxRules
-                              .map(
-                                (tax) => {
-                                  'name': tax.name,
-                                  'percentage': tax.rate,
-                                },
-                              )
-                              .toList();
-
-                          if (_activeTaxes.length != newTaxes.length ||
-                              !_activeTaxes.every(
-                                (t) => newTaxes.any(
-                                  (nt) =>
-                                      nt['name'] == t['name'] &&
-                                      nt['percentage'] == t['percentage'],
-                                ),
-                              )) {
-                            setState(() {
-                              _activeTaxes = newTaxes;
-                            });
-                          }
-                        }
-                      });
-                    }
-
-                    return Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: Colors.grey[100],
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Column(
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          child: Row(
                             children: [
-                              const Text('Subtotal'),
-                              Text(currencyFormat.format(_subtotal)),
+                              const Icon(
+                                Icons.check_circle,
+                                color: Colors.green,
+                                size: 20,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      _appliedPromo!.name,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 14,
+                                      ),
+                                    ),
+                                    Text(
+                                      _appliedPromo!.description,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: Colors.grey[700],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              if (!widget.isAddItemsMode)
+                                IconButton(
+                                  icon: const Icon(Icons.close, size: 18),
+                                  onPressed: () {
+                                    setState(() {
+                                      _appliedPromo = null;
+                                      _promoCodeController.clear();
+                                    });
+                                  },
+                                  style: IconButton.styleFrom(
+                                    backgroundColor: Colors.red.withValues(
+                                      alpha: 0.1,
+                                    ),
+                                    foregroundColor: Colors.red,
+                                  ),
+                                ),
                             ],
                           ),
-                          if (_discountAmount > 0) ...[
-                            const SizedBox(height: 8),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text('Diskon (${_appliedPromo!.name})'),
-                                Text(
-                                  '- ${currencyFormat.format(_discountAmount)}',
-                                  style: const TextStyle(color: Colors.red),
-                                ),
-                              ],
+                        ),
+                      ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _referralCodeController,
+                      enabled:
+                          !widget.isAddItemsMode &&
+                          !(_orderDishStatus == 'PROCESSING' &&
+                              !widget.isAddItemsMode),
+                      decoration: InputDecoration(
+                        labelText: AppLocalizations.get(
+                          'referral_code',
+                          locale,
+                        ),
+                        hintText: widget.isAddItemsMode
+                            ? AppLocalizations.get(
+                                'cannot_add_products',
+                                locale,
+                              )
+                            : (_orderDishStatus == 'PROCESSING' &&
+                                  !widget.isAddItemsMode)
+                            ? AppLocalizations.get('processing', locale)
+                            : AppLocalizations.get('enter_promo', locale),
+                        border: const OutlineInputBorder(),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 12,
+                        ),
+                        filled:
+                            widget.isAddItemsMode ||
+                            (_orderDishStatus == 'PROCESSING' &&
+                                !widget.isAddItemsMode),
+                        fillColor:
+                            (widget.isAddItemsMode ||
+                                (_orderDishStatus == 'PROCESSING' &&
+                                    !widget.isAddItemsMode))
+                            ? Colors.grey[100]
+                            : null,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        Text(
+                          AppLocalizations.get('order_method', locale),
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        if (_orderDishStatus == 'PROCESSING' &&
+                            !widget.isAddItemsMode) ...[
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
                             ),
-                          ],
-                          ..._applicableTaxes.map((tax) {
-                            final taxAmount = _subtotalAfterDiscount *
-                                (tax['percentage'] / 100);
-                            return Padding(
-                              padding: const EdgeInsets.only(top: 8),
-                              child: Row(
+                            decoration: BoxDecoration(
+                              color: Colors.grey[200],
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              AppLocalizations.get(
+                                'order_method_locked',
+                                locale,
+                              ),
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.grey[600],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: ElevatedButton.icon(
+                            onPressed:
+                                (_orderDishStatus == 'PROCESSING' &&
+                                    !widget.isAddItemsMode)
+                                ? null
+                                : () =>
+                                      setState(() => _orderMethod = 'DINE_IN'),
+                            icon: const Icon(Icons.restaurant),
+                            label: Text(
+                              AppLocalizations.get('dine_in', locale),
+                            ),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor:
+                                  (_orderDishStatus == 'PROCESSING' &&
+                                      !widget.isAddItemsMode)
+                                  ? Colors.grey[300]
+                                  : _orderMethod == 'DINE_IN'
+                                  ? Colors.blue
+                                  : Colors.grey[300],
+                              foregroundColor:
+                                  (_orderDishStatus == 'PROCESSING' &&
+                                      !widget.isAddItemsMode)
+                                  ? Colors.grey[500]
+                                  : _orderMethod == 'DINE_IN'
+                                  ? Colors.white
+                                  : Colors.black,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: ElevatedButton.icon(
+                            onPressed:
+                                (_orderDishStatus == 'PROCESSING' &&
+                                    !widget.isAddItemsMode)
+                                ? null
+                                : () => setState(
+                                    () => _orderMethod = 'TAKE_AWAY',
+                                  ),
+                            icon: const Icon(Icons.shopping_bag),
+                            label: Text(
+                              AppLocalizations.get('take_away', locale),
+                            ),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor:
+                                  (_orderDishStatus == 'PROCESSING' &&
+                                      !widget.isAddItemsMode)
+                                  ? Colors.grey[300]
+                                  : _orderMethod == 'TAKE_AWAY'
+                                  ? Colors.blue
+                                  : Colors.grey[300],
+                              foregroundColor:
+                                  (_orderDishStatus == 'PROCESSING' &&
+                                      !widget.isAddItemsMode)
+                                  ? Colors.grey[500]
+                                  : _orderMethod == 'TAKE_AWAY'
+                                  ? Colors.white
+                                  : Colors.black,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 24),
+                    BlocBuilder<TaxBloc, TaxState>(
+                      builder: (context, taxState) {
+                        if (taxState is TaxLoaded &&
+                            taxState.taxRules.isNotEmpty) {
+                          // Update active taxes from loaded taxes
+                          WidgetsBinding.instance.addPostFrameCallback((_) {
+                            if (mounted) {
+                              final newTaxes = taxState.taxRules
+                                  .map(
+                                    (tax) => {
+                                      'name': tax.name,
+                                      'percentage': tax.rate,
+                                    },
+                                  )
+                                  .toList();
+
+                              if (_activeTaxes.length != newTaxes.length ||
+                                  !_activeTaxes.every(
+                                    (t) => newTaxes.any(
+                                      (nt) =>
+                                          nt['name'] == t['name'] &&
+                                          nt['percentage'] == t['percentage'],
+                                    ),
+                                  )) {
+                                setState(() {
+                                  _activeTaxes = newTaxes;
+                                });
+                              }
+                            }
+                          });
+                        }
+
+                        return Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: Colors.grey[100],
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Column(
+                            children: [
+                              Row(
                                 mainAxisAlignment:
                                     MainAxisAlignment.spaceBetween,
                                 children: [
                                   Text(
-                                    '${tax['name']} (${tax['percentage']}%)',
+                                    AppLocalizations.get('subtotal', locale),
                                   ),
-                                  Text(currencyFormat.format(taxAmount)),
+                                  Text(currencyFormat.format(_subtotal)),
                                 ],
                               ),
-                            );
-                          }),
-                          const Divider(),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              const Text(
-                                'Total',
-                                style: TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.bold,
+                              if (_discountAmount > 0) ...[
+                                const SizedBox(height: 8),
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text('Diskon (${_appliedPromo!.name})'),
+                                    Text(
+                                      '- ${currencyFormat.format(_discountAmount)}',
+                                      style: const TextStyle(color: Colors.red),
+                                    ),
+                                  ],
                                 ),
-                              ),
-                              Text(
-                                currencyFormat.format(_total),
-                                style: const TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.bold,
-                                ),
+                              ],
+                              ..._applicableTaxes.map((tax) {
+                                final taxAmount =
+                                    _subtotalAfterDiscount *
+                                    (tax['percentage'] / 100);
+                                return Padding(
+                                  padding: const EdgeInsets.only(top: 8),
+                                  child: Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Text(
+                                        '${tax['name']} (${tax['percentage']}%)',
+                                      ),
+                                      Text(currencyFormat.format(taxAmount)),
+                                    ],
+                                  ),
+                                );
+                              }),
+                              const Divider(),
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text(
+                                    AppLocalizations.get('total', locale),
+                                    style: const TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                  Text(
+                                    currencyFormat.format(_total),
+                                    style: const TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ],
                           ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed:
-                            _isProcessing ? null : () => Navigator.pop(context),
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 16),
-                        ),
-                        child: const Text('BATAL'),
-                      ),
+                        );
+                      },
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: ElevatedButton(
-                        onPressed: _isProcessing ? null : _processPayment,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.blue,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 16),
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: _isProcessing
+                                ? null
+                                : () => Navigator.pop(context),
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(vertical: 16),
+                            ),
+                            child: Text(
+                              AppLocalizations.get(
+                                'cancel',
+                                locale,
+                              ).toUpperCase(),
+                            ),
+                          ),
                         ),
-                        child: _isProcessing
-                            ? const SizedBox(
-                                height: 20,
-                                width: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Colors.white,
-                                ),
-                              )
-                            : Text(
-                                widget.isAddItemsMode
-                                    ? 'TAMBAH PESANAN'
-                                    : _orderDishStatus == 'PROCESSING'
-                                        ? 'TRANSFER MEJA'
-                                        : 'SIMPAN',
-                              ),
-                      ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: ElevatedButton(
+                            onPressed: _isProcessing ? null : _processPayment,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.blue,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(vertical: 16),
+                            ),
+                            child: _isProcessing
+                                ? const SizedBox(
+                                    height: 20,
+                                    width: 20,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : Text(
+                                    widget.isAddItemsMode
+                                        ? AppLocalizations.get(
+                                            'add_items_title',
+                                            locale,
+                                          ).toUpperCase()
+                                        : _orderDishStatus == 'PROCESSING'
+                                        ? AppLocalizations.get(
+                                            'transfer_table_title',
+                                            locale,
+                                          ).toUpperCase()
+                                        : AppLocalizations.get(
+                                            'save',
+                                            locale,
+                                          ).toUpperCase(),
+                                  ),
+                          ),
+                        ),
+                      ],
                     ),
+                    const SizedBox(height: 24),
                   ],
                 ),
-                const SizedBox(height: 24),
-              ],
+              ),
             ),
-          ),
-        ),
-      ],
+          ],
+        );
+      },
     );
   }
 }

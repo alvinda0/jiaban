@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
+
 import '../../../bloc/tax/tax_bloc.dart';
 import '../../../bloc/tax/tax_state.dart';
+import '../../../../core/localization/app_localizations.dart';
+import '../../../../core/providers/language_provider.dart';
 import '../../../../data/models/promotion/promo_validation_response.dart';
 import '../../../../data/models/voucher/voucher_model.dart';
 import '../../../../data/models/tables/qr_code_model.dart';
@@ -68,7 +72,10 @@ class PaymentSection extends StatelessWidget {
     if (appliedPromo != null && appliedPromo!.bundle != null) {
       return _calculateBundleSubtotal();
     }
-    return cart.values.fold(0, (sum, item) => sum + (item.product.basePrice * item.quantity));
+    return cart.values.fold(
+      0,
+      (sum, item) => sum + (item.product.basePrice * item.quantity),
+    );
   }
 
   double _calculateBundleSubtotal() {
@@ -76,10 +83,10 @@ class PaymentSection extends StatelessWidget {
     final bundleProductId = bundle['product_id'] as String;
     final bundlePrice = (bundle['bundle_price'] as num).toDouble();
     final requiredQty = bundle['required_qty'] as int;
-    
+
     double total = 0;
     bool hasBundleProduct = false;
-    
+
     for (var item in cart.values) {
       if (item.product.id == bundleProductId) {
         hasBundleProduct = true;
@@ -95,11 +102,11 @@ class PaymentSection extends StatelessWidget {
         total += item.product.basePrice * item.quantity;
       }
     }
-    
+
     if (!hasBundleProduct && bundle['auto_add'] == true) {
       total += bundlePrice;
     }
-    
+
     return total;
   }
 
@@ -113,11 +120,11 @@ class PaymentSection extends StatelessWidget {
 
   double _calculateTaxAmount(List<Map<String, dynamic>> taxes) {
     if (taxes.isEmpty) return 0;
-    
+
     double totalTaxAmount = 0;
     double scAmount = 0;
     double pb1Amount = 0;
-    
+
     // Sort taxes: SC first, then PB1
     final sortedTaxes = List<Map<String, dynamic>>.from(taxes);
     sortedTaxes.sort((a, b) {
@@ -127,22 +134,26 @@ class PaymentSection extends StatelessWidget {
       if (!aName.contains('SERVICE') && bName.contains('SERVICE')) return 1;
       return aName.compareTo(bName);
     });
-    
+
     for (var tax in sortedTaxes) {
       final taxName = (tax['name'] as String? ?? '').toUpperCase();
-      final taxRate = (tax['rate'] as num? ?? tax['percentage'] as num? ?? 0).toDouble();
-      
+      final taxRate = (tax['rate'] as num? ?? tax['percentage'] as num? ?? 0)
+          .toDouble();
+
       // Skip SC for takeaway
       if (orderMethod == 'TAKE_AWAY' && taxName.contains('SERVICE')) continue;
-      
+
       if (taxName.contains('SERVICE')) {
         // SC = Subtotal × SC rate
         scAmount = _subtotalAfterDiscount * (taxRate / 100);
         totalTaxAmount += scAmount;
       } else if (taxName.contains('PB1') || taxName.contains('PB 1')) {
         // PB1 base depends on include_sc_in_base flag
-        final includeScInBase = tax['include_sc_in_base'] == true || tax['include_sc_in_base'] == 1;
-        final pb1Base = includeScInBase ? (_subtotalAfterDiscount + scAmount) : _subtotalAfterDiscount;
+        final includeScInBase =
+            tax['include_sc_in_base'] == true || tax['include_sc_in_base'] == 1;
+        final pb1Base = includeScInBase
+            ? (_subtotalAfterDiscount + scAmount)
+            : _subtotalAfterDiscount;
         pb1Amount = pb1Base * (taxRate / 100);
         totalTaxAmount += pb1Amount;
       } else {
@@ -151,13 +162,17 @@ class PaymentSection extends StatelessWidget {
         totalTaxAmount += otherTaxAmount;
       }
     }
-    
+
     return totalTaxAmount;
   }
 
   @override
   Widget build(BuildContext context) {
-    final currencyFormat = NumberFormat.currency(locale: 'id_ID', symbol: 'Rp', decimalDigits: 0);
+    final currencyFormat = NumberFormat.currency(
+      locale: 'id_ID',
+      symbol: 'Rp',
+      decimalDigits: 0,
+    );
 
     return Container(
       decoration: BoxDecoration(
@@ -166,9 +181,22 @@ class PaymentSection extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Padding(
-            padding: EdgeInsets.all(16),
-            child: Text('Pembayaran', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Consumer<LanguageProvider>(
+              builder: (context, languageProvider, _) {
+                return Text(
+                  AppLocalizations.get(
+                    'payment_method',
+                    languageProvider.currentLanguage,
+                  ),
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                  ),
+                );
+              },
+            ),
           ),
           Expanded(
             child: SingleChildScrollView(
@@ -178,41 +206,59 @@ class PaymentSection extends StatelessWidget {
                 children: [
                   // Search Table - use Autocomplete for search functionality
                   Autocomplete<QrCodeModel>(
-                    key: ValueKey(selectedTableNumber ?? ''), // Force rebuild when selectedTableNumber changes
-                    initialValue: selectedTableNumber != null 
-                        ? TextEditingValue(text: selectedTableNumber!) 
+                    key: ValueKey(
+                      selectedTableNumber ?? '',
+                    ), // Force rebuild when selectedTableNumber changes
+                    initialValue: selectedTableNumber != null
+                        ? TextEditingValue(text: selectedTableNumber!)
                         : null,
                     optionsBuilder: (TextEditingValue textEditingValue) {
                       if (textEditingValue.text.isEmpty) {
                         return filteredTables;
                       }
                       return filteredTables.where((table) {
-                        return table.tableNumber.toLowerCase().contains(textEditingValue.text.toLowerCase());
+                        return table.tableNumber.toLowerCase().contains(
+                          textEditingValue.text.toLowerCase(),
+                        );
                       });
                     },
-                    displayStringForOption: (QrCodeModel table) => table.tableNumber,
-                    fieldViewBuilder: (context, textEditingController, focusNode, onFieldSubmitted) {
-                      return TextField(
-                        controller: textEditingController,
-                        focusNode: focusNode,
-                        decoration: InputDecoration(
-                          labelText: orderMethod == 'DINE_IN' ? 'Nomor Meja' : 'Nomor Meja (Take Away)',
-                          hintText: 'Ketik atau pilih meja...',
-                          border: const OutlineInputBorder(),
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                          suffixIcon: isLoadingTables
-                              ? const Padding(
-                                  padding: EdgeInsets.all(12.0),
-                                  child: SizedBox(
-                                    height: 20,
-                                    width: 20,
-                                    child: CircularProgressIndicator(strokeWidth: 2),
-                                  ),
-                                )
-                              : const Icon(Icons.arrow_drop_down),
-                        ),
-                      );
-                    },
+                    displayStringForOption: (QrCodeModel table) =>
+                        table.tableNumber,
+                    fieldViewBuilder:
+                        (
+                          context,
+                          textEditingController,
+                          focusNode,
+                          onFieldSubmitted,
+                        ) {
+                          return TextField(
+                            controller: textEditingController,
+                            focusNode: focusNode,
+                            decoration: InputDecoration(
+                              labelText: orderMethod == 'DINE_IN'
+                                  ? 'Nomor Meja'
+                                  : 'Nomor Meja (Take Away)',
+                              hintText: 'Ketik atau pilih meja...',
+                              border: const OutlineInputBorder(),
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 8,
+                              ),
+                              suffixIcon: isLoadingTables
+                                  ? const Padding(
+                                      padding: EdgeInsets.all(12.0),
+                                      child: SizedBox(
+                                        height: 20,
+                                        width: 20,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      ),
+                                    )
+                                  : const Icon(Icons.arrow_drop_down),
+                            ),
+                          );
+                        },
                     optionsViewBuilder: (context, onSelected, options) {
                       return Align(
                         alignment: Alignment.topLeft,
@@ -220,7 +266,10 @@ class PaymentSection extends StatelessWidget {
                           elevation: 4.0,
                           borderRadius: BorderRadius.circular(8),
                           child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxHeight: 200, maxWidth: 300),
+                            constraints: const BoxConstraints(
+                              maxHeight: 200,
+                              maxWidth: 300,
+                            ),
                             child: ListView.builder(
                               padding: EdgeInsets.zero,
                               shrinkWrap: true,
@@ -232,12 +281,15 @@ class PaymentSection extends StatelessWidget {
                                     onSelected(table);
                                   },
                                   child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 16,
+                                      vertical: 12,
+                                    ),
                                     decoration: BoxDecoration(
                                       border: Border(
                                         bottom: BorderSide(
-                                          color: index < options.length - 1 
-                                              ? Colors.grey.shade200 
+                                          color: index < options.length - 1
+                                              ? Colors.grey.shade200
                                               : Colors.transparent,
                                           width: 1,
                                         ),
@@ -266,7 +318,10 @@ class PaymentSection extends StatelessWidget {
                     decoration: const InputDecoration(
                       labelText: 'Nama Customer (Opsional)',
                       border: OutlineInputBorder(),
-                      contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      contentPadding: EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -276,7 +331,10 @@ class PaymentSection extends StatelessWidget {
                     decoration: const InputDecoration(
                       labelText: 'No WhatsApp (Opsional)',
                       border: OutlineInputBorder(),
-                      contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      contentPadding: EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
                     ),
                     keyboardType: TextInputType.phone,
                   ),
@@ -287,42 +345,56 @@ class PaymentSection extends StatelessWidget {
                     decoration: const InputDecoration(
                       labelText: 'Pilih Voucher',
                       border: OutlineInputBorder(),
-                      contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      contentPadding: EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
                     ),
                     hint: Text(
-                      isLoadingVouchers 
-                          ? 'Memuat voucher...' 
-                          : (vouchers.isEmpty ? 'Tidak ada voucher tersedia' : 'Pilih voucher (opsional)'),
+                      isLoadingVouchers
+                          ? 'Memuat voucher...'
+                          : (vouchers.isEmpty
+                                ? 'Tidak ada voucher tersedia'
+                                : 'Pilih voucher (opsional)'),
                     ),
                     isExpanded: true,
-                    items: vouchers.isEmpty 
-                        ? null 
+                    items: vouchers.isEmpty
+                        ? null
                         : vouchers.map((voucher) {
-                            String displayText = '${voucher.code} - ${voucher.name}';
-                            if (voucher.type == 'discount' && voucher.discountValue != null) {
+                            String displayText =
+                                '${voucher.code} - ${voucher.name}';
+                            if (voucher.type == 'discount' &&
+                                voucher.discountValue != null) {
                               if (voucher.discountType == 'percentage') {
-                                displayText += ' (${voucher.discountValue!.toInt()}%)';
+                                displayText +=
+                                    ' (${voucher.discountValue!.toInt()}%)';
                               } else {
-                                displayText += ' (Rp ${NumberFormat('#,###', 'id_ID').format(voucher.discountValue)})';
+                                displayText +=
+                                    ' (Rp ${NumberFormat('#,###', 'id_ID').format(voucher.discountValue)})';
                               }
                             }
                             return DropdownMenuItem<String>(
                               value: voucher.code,
-                              child: Text(displayText, style: const TextStyle(fontSize: 14)),
+                              child: Text(
+                                displayText,
+                                style: const TextStyle(fontSize: 14),
+                              ),
                             );
                           }).toList(),
-                    onChanged: (isLoadingVouchers || vouchers.isEmpty) ? null : (value) {
-                      onVoucherChanged(value);
-                      // Update controller dan auto-validate promo
-                      if (value != null && value.isNotEmpty) {
-                        promoCodeController.text = value;
-                        // Trigger validation automatically
-                        Future.microtask(() => onValidatePromoCode());
-                      } else {
-                        promoCodeController.text = '';
-                        onRemovePromo();
-                      }
-                    },
+                    onChanged: (isLoadingVouchers || vouchers.isEmpty)
+                        ? null
+                        : (value) {
+                            onVoucherChanged(value);
+                            // Update controller dan auto-validate promo
+                            if (value != null && value.isNotEmpty) {
+                              promoCodeController.text = value;
+                              // Trigger validation automatically
+                              Future.microtask(() => onValidatePromoCode());
+                            } else {
+                              promoCodeController.text = '';
+                              onRemovePromo();
+                            }
+                          },
                   ),
                   const SizedBox(height: 12),
                   if (appliedPromo != null)
@@ -337,7 +409,11 @@ class PaymentSection extends StatelessWidget {
                         ),
                         child: Row(
                           children: [
-                            const Icon(Icons.check_circle, color: Colors.green, size: 20),
+                            const Icon(
+                              Icons.check_circle,
+                              color: Colors.green,
+                              size: 20,
+                            ),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Column(
@@ -345,11 +421,17 @@ class PaymentSection extends StatelessWidget {
                                 children: [
                                   Text(
                                     appliedPromo!.name,
-                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 14,
+                                    ),
                                   ),
                                   Text(
                                     appliedPromo!.description,
-                                    style: TextStyle(fontSize: 12, color: Colors.grey[700]),
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: Colors.grey[700],
+                                    ),
                                   ),
                                 ],
                               ),
@@ -358,7 +440,9 @@ class PaymentSection extends StatelessWidget {
                               icon: const Icon(Icons.close, size: 18),
                               onPressed: onRemovePromo,
                               style: IconButton.styleFrom(
-                                backgroundColor: Colors.red.withValues(alpha: 0.1),
+                                backgroundColor: Colors.red.withValues(
+                                  alpha: 0.1,
+                                ),
                                 foregroundColor: Colors.red,
                               ),
                             ),
@@ -367,7 +451,10 @@ class PaymentSection extends StatelessWidget {
                       ),
                     ),
                   const SizedBox(height: 16),
-                  const Text('Metode Pesanan', style: TextStyle(fontWeight: FontWeight.bold)),
+                  const Text(
+                    'Metode Pesanan',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
                   const SizedBox(height: 8),
                   Row(
                     children: [
@@ -377,8 +464,12 @@ class PaymentSection extends StatelessWidget {
                           icon: const Icon(Icons.restaurant),
                           label: const Text('Dine In'),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: orderMethod == 'DINE_IN' ? Colors.blue : Colors.grey[300],
-                            foregroundColor: orderMethod == 'DINE_IN' ? Colors.white : Colors.black,
+                            backgroundColor: orderMethod == 'DINE_IN'
+                                ? Colors.blue
+                                : Colors.grey[300],
+                            foregroundColor: orderMethod == 'DINE_IN'
+                                ? Colors.white
+                                : Colors.black,
                           ),
                         ),
                       ),
@@ -389,8 +480,12 @@ class PaymentSection extends StatelessWidget {
                           icon: const Icon(Icons.shopping_bag),
                           label: const Text('Take Away'),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: orderMethod == 'TAKE_AWAY' ? Colors.blue : Colors.grey[300],
-                            foregroundColor: orderMethod == 'TAKE_AWAY' ? Colors.white : Colors.black,
+                            backgroundColor: orderMethod == 'TAKE_AWAY'
+                                ? Colors.blue
+                                : Colors.grey[300],
+                            foregroundColor: orderMethod == 'TAKE_AWAY'
+                                ? Colors.white
+                                : Colors.black,
                           ),
                         ),
                       ),
@@ -399,43 +494,65 @@ class PaymentSection extends StatelessWidget {
                   const SizedBox(height: 24),
                   BlocBuilder<TaxBloc, TaxState>(
                     buildWhen: (previous, current) {
-                      if (previous.runtimeType != current.runtimeType) return true;
+                      if (previous.runtimeType != current.runtimeType)
+                        return true;
                       if (current is TaxLoaded && previous is TaxLoaded) {
-                        return current.taxRules.length != previous.taxRules.length;
+                        return current.taxRules.length !=
+                            previous.taxRules.length;
                       }
                       return false;
                     },
                     builder: (context, taxState) {
                       List<Map<String, dynamic>> currentTaxes = [];
-                      
-                      if (taxState is TaxLoaded && taxState.taxRules.isNotEmpty) {
-                        currentTaxes = taxState.taxRules.map((tax) => {
-                          'name': tax.name,
-                          'percentage': tax.rate,
-                          'code': tax.code,
-                        }).toList();
-                        debugPrint('🔍 TaxState loaded: ${currentTaxes.length} taxes');
+
+                      if (taxState is TaxLoaded &&
+                          taxState.taxRules.isNotEmpty) {
+                        currentTaxes = taxState.taxRules
+                            .map(
+                              (tax) => {
+                                'name': tax.name,
+                                'percentage': tax.rate,
+                                'code': tax.code,
+                              },
+                            )
+                            .toList();
+                        debugPrint(
+                          '🔍 TaxState loaded: ${currentTaxes.length} taxes',
+                        );
                         for (var tax in currentTaxes) {
-                          debugPrint('   - ${tax['name']} (${tax['code']}) = ${tax['percentage']}%');
+                          debugPrint(
+                            '   - ${tax['name']} (${tax['code']}) = ${tax['percentage']}%',
+                          );
                         }
                       }
-                      
-                      final displayTaxes = currentTaxes.isNotEmpty ? currentTaxes : activeTaxes;
+
+                      final displayTaxes = currentTaxes.isNotEmpty
+                          ? currentTaxes
+                          : activeTaxes;
                       debugPrint('🔍 Order method: $orderMethod');
-                      debugPrint('🔍 Display taxes before filter: ${displayTaxes.length}');
+                      debugPrint(
+                        '🔍 Display taxes before filter: ${displayTaxes.length}',
+                      );
                       final applicableTaxes = orderMethod == 'TAKE_AWAY'
                           ? displayTaxes.where((tax) {
-                              final taxName = (tax['name'] as String? ?? '').toUpperCase();
-                              final shouldInclude = !taxName.contains('SERVICE');
-                              debugPrint('   - ${tax['name']}: ${shouldInclude ? "INCLUDE" : "EXCLUDE (Service Charge/Change)"}');
+                              final taxName = (tax['name'] as String? ?? '')
+                                  .toUpperCase();
+                              final shouldInclude = !taxName.contains(
+                                'SERVICE',
+                              );
+                              debugPrint(
+                                '   - ${tax['name']}: ${shouldInclude ? "INCLUDE" : "EXCLUDE (Service Charge/Change)"}',
+                              );
                               return shouldInclude;
                             }).toList()
                           : displayTaxes;
-                      debugPrint('🔍 Applicable taxes after filter: ${applicableTaxes.length}');
-                      
+                      debugPrint(
+                        '🔍 Applicable taxes after filter: ${applicableTaxes.length}',
+                      );
+
                       final taxAmount = _calculateTaxAmount(applicableTaxes);
                       final total = _subtotalAfterDiscount + taxAmount;
-                      
+
                       return Container(
                         padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
@@ -444,7 +561,8 @@ class PaymentSection extends StatelessWidget {
                         ),
                         child: Column(
                           children: [
-                            if (appliedPromo != null && appliedPromo!.isBundle) ...[
+                            if (appliedPromo != null &&
+                                appliedPromo!.isBundle) ...[
                               Container(
                                 padding: const EdgeInsets.all(12),
                                 margin: const EdgeInsets.only(bottom: 12),
@@ -458,7 +576,11 @@ class PaymentSection extends StatelessWidget {
                                   children: [
                                     Row(
                                       children: [
-                                        const Icon(Icons.card_giftcard, color: Colors.blue, size: 16),
+                                        const Icon(
+                                          Icons.card_giftcard,
+                                          color: Colors.blue,
+                                          size: 16,
+                                        ),
                                         const SizedBox(width: 8),
                                         Text(
                                           'Bundle: ${appliedPromo!.name}',
@@ -473,7 +595,10 @@ class PaymentSection extends StatelessWidget {
                                     const SizedBox(height: 4),
                                     Text(
                                       'Bundle ${appliedPromo!.bundleRequiredQty} item = ${currencyFormat.format(appliedPromo!.bundlePrice)}',
-                                      style: TextStyle(fontSize: 12, color: Colors.grey[700]),
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: Colors.grey[700],
+                                      ),
                                     ),
                                   ],
                                 ),
@@ -482,14 +607,19 @@ class PaymentSection extends StatelessWidget {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Text(appliedPromo != null && appliedPromo!.isBundle ? 'Subtotal (Bundle)' : 'Subtotal'),
+                                Text(
+                                  appliedPromo != null && appliedPromo!.isBundle
+                                      ? 'Subtotal (Bundle)'
+                                      : 'Subtotal',
+                                ),
                                 Text(currencyFormat.format(_subtotal)),
                               ],
                             ),
                             if (_discountAmount > 0) ...[
                               const SizedBox(height: 8),
                               Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
                                 children: [
                                   Text('Diskon (${appliedPromo!.name})'),
                                   Text(
@@ -501,29 +631,43 @@ class PaymentSection extends StatelessWidget {
                             ],
                             ...() {
                               // Sort taxes: SC first, then PB1 (same as calculation)
-                              final sortedTaxes = List<Map<String, dynamic>>.from(applicableTaxes);
+                              final sortedTaxes =
+                                  List<Map<String, dynamic>>.from(
+                                    applicableTaxes,
+                                  );
                               sortedTaxes.sort((a, b) {
-                                final aName = (a['name'] as String? ?? '').toUpperCase();
-                                final bName = (b['name'] as String? ?? '').toUpperCase();
-                                if (aName.contains('SERVICE') && !bName.contains('SERVICE')) return -1;
-                                if (!aName.contains('SERVICE') && bName.contains('SERVICE')) return 1;
+                                final aName = (a['name'] as String? ?? '')
+                                    .toUpperCase();
+                                final bName = (b['name'] as String? ?? '')
+                                    .toUpperCase();
+                                if (aName.contains('SERVICE') &&
+                                    !bName.contains('SERVICE'))
+                                  return -1;
+                                if (!aName.contains('SERVICE') &&
+                                    bName.contains('SERVICE'))
+                                  return 1;
                                 return aName.compareTo(bName);
                               });
-                              
+
                               return sortedTaxes.map((tax) {
                                 double runningTotal = _subtotalAfterDiscount;
                                 for (var t in sortedTaxes) {
                                   if (t == tax) break;
-                                  runningTotal += runningTotal * (t['percentage'] / 100);
+                                  runningTotal +=
+                                      runningTotal * (t['percentage'] / 100);
                                 }
-                                final taxAmt = runningTotal * (tax['percentage'] / 100);
-                                
+                                final taxAmt =
+                                    runningTotal * (tax['percentage'] / 100);
+
                                 return Padding(
                                   padding: const EdgeInsets.only(top: 8),
                                   child: Row(
-                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
                                     children: [
-                                      Text('${tax['name']} (${tax['percentage'].toInt()}%)'),
+                                      Text(
+                                        '${tax['name']} (${tax['percentage'].toInt()}%)',
+                                      ),
                                       Text(currencyFormat.format(taxAmt)),
                                     ],
                                   ),
@@ -534,10 +678,19 @@ class PaymentSection extends StatelessWidget {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                const Text('Total', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                                const Text(
+                                  'Total',
+                                  style: TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
                                 Text(
                                   currencyFormat.format(total),
-                                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                                  style: const TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.bold,
+                                  ),
                                 ),
                               ],
                             ),
@@ -552,16 +705,22 @@ class PaymentSection extends StatelessWidget {
                       Expanded(
                         child: OutlinedButton(
                           onPressed: () {},
-                          style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 16)),
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 16),
+                          ),
                           child: const Text('BATAL'),
                         ),
                       ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: ElevatedButton(
-                          onPressed: cart.isEmpty || isCreatingOrder ? null : onCreateOrder,
+                          onPressed: cart.isEmpty || isCreatingOrder
+                              ? null
+                              : onCreateOrder,
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: isCreatingOrder ? Colors.grey : Colors.blue,
+                            backgroundColor: isCreatingOrder
+                                ? Colors.grey
+                                : Colors.blue,
                             foregroundColor: Colors.white,
                             padding: const EdgeInsets.symmetric(vertical: 16),
                             disabledBackgroundColor: Colors.grey[400],
@@ -574,7 +733,10 @@ class PaymentSection extends StatelessWidget {
                                     SizedBox(
                                       height: 20,
                                       width: 20,
-                                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Colors.white,
+                                      ),
                                     ),
                                     SizedBox(width: 12),
                                     Text('MEMPROSES...'),

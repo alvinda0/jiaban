@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:provider/provider.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:upgrader/upgrader.dart';
+
 import 'core/network/dio_client.dart';
 import 'core/constants/app_routes.dart';
 import 'core/utils/navigation_service.dart';
 import 'core/services/cache_service.dart';
+import 'core/providers/language_provider.dart';
 import 'data/repositories/auth_repository.dart';
 import 'data/repositories/product_repository.dart';
 import 'data/repositories/order_repository.dart';
@@ -31,32 +34,32 @@ import 'presentation/pages/products/products_page.dart';
 import 'presentation/pages/order/orders_page.dart';
 import 'presentation/pages/tables/tables_page.dart';
 import 'presentation/pages/vouchers/vouchers_page.dart';
-import 'presentation/pages/promotion/promotion_page.dart';
 import 'presentation/pages/categories/categories_page.dart';
 import 'presentation/pages/stock_product/stock_product_page.dart';
 import 'presentation/pages/taxes/taxes_page.dart';
 import 'presentation/pages/printer/printer_page.dart';
 import 'presentation/pages/pin/pin_page.dart';
 import 'presentation/pages/placeholder_page.dart';
+
 // Auto-print service disabled
 // import 'services/auto_print_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  
+
   // Initialize CacheService
   final cacheService = CacheService();
   await cacheService.initialize();
-  
+
   // Enable wakelock to keep screen on
   await WakelockPlus.enable();
-  
+
   runApp(MyApp(cacheService: cacheService));
 }
 
 class MyApp extends StatefulWidget {
   final CacheService cacheService;
-  
+
   const MyApp({super.key, required this.cacheService});
 
   @override
@@ -90,87 +93,88 @@ class _MyAppState extends State<MyApp> {
     // _autoPrintService.initialize(orderRepository);
     // _autoPrintService.start();
 
-    return MultiRepositoryProvider(
-      providers: [
-        RepositoryProvider<DioClient>.value(value: dioClient),
-        RepositoryProvider<CacheService>.value(value: widget.cacheService),
-        RepositoryProvider<AuthRepository>.value(value: authRepository),
-        RepositoryProvider<ProductRepository>.value(value: productRepository),
-        RepositoryProvider<OrderRepository>.value(value: orderRepository),
-        RepositoryProvider<PromotionRepository>.value(value: promotionRepository),
-        RepositoryProvider<CategoryRepository>.value(value: categoryRepository),
-        RepositoryProvider<TaxRepository>.value(value: taxRepository),
-        RepositoryProvider<StockProductRepository>.value(value: stockProductRepository),
-        RepositoryProvider<QrCodeRepository>.value(value: qrCodeRepository),
-        RepositoryProvider<VoucherRepository>.value(value: voucherRepository),
-      ],
-      child: MultiBlocProvider(
+    return MultiProvider(
+      providers: [ChangeNotifierProvider(create: (_) => LanguageProvider())],
+      child: MultiRepositoryProvider(
         providers: [
-          BlocProvider(
-            create: (context) => AuthBloc(authRepository)..add(CheckAuthStatus()),
+          RepositoryProvider<DioClient>.value(value: dioClient),
+          RepositoryProvider<CacheService>.value(value: widget.cacheService),
+          RepositoryProvider<AuthRepository>.value(value: authRepository),
+          RepositoryProvider<ProductRepository>.value(value: productRepository),
+          RepositoryProvider<OrderRepository>.value(value: orderRepository),
+          RepositoryProvider<PromotionRepository>.value(
+            value: promotionRepository,
           ),
-          BlocProvider(
-            create: (context) => UserBloc(authRepository),
+          RepositoryProvider<CategoryRepository>.value(
+            value: categoryRepository,
           ),
-          BlocProvider(
-            create: (context) => ProductBloc(productRepository, widget.cacheService),
+          RepositoryProvider<TaxRepository>.value(value: taxRepository),
+          RepositoryProvider<StockProductRepository>.value(
+            value: stockProductRepository,
           ),
-          BlocProvider(
-            create: (context) => OrderBloc(orderRepository),
-          ),
-          BlocProvider(
-            create: (context) => PromotionBloc(promotionRepository),
-          ),
-          BlocProvider(
-            create: (context) => CategoryBloc(categoryRepository),
-          ),
-          BlocProvider(
-            create: (context) => TaxBloc(taxRepository),
-          ),
-          BlocProvider(
-            create: (context) => StockProductBloc(stockProductRepository),
-          ),
+          RepositoryProvider<QrCodeRepository>.value(value: qrCodeRepository),
+          RepositoryProvider<VoucherRepository>.value(value: voucherRepository),
         ],
-        child: MaterialApp(
-          title: 'POS System',
-          debugShowCheckedModeBanner: false,
-          navigatorKey: NavigationService.navigatorKey,
-          theme: ThemeData(
-            colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue),
-            useMaterial3: true,
-          ),
-          home: UpgradeAlert(
-            child: BlocBuilder<AuthBloc, AuthState>(
-              builder: (context, state) {
-                if (state is AuthAuthenticated) {
-                  return const CreateOrderPage();
-                }
-                return const LoginPage();
-              },
+        child: MultiBlocProvider(
+          providers: [
+            BlocProvider(
+              create: (context) =>
+                  AuthBloc(authRepository)..add(CheckAuthStatus()),
             ),
-          ),
-          routes: {
-                AppRoutes.createOrder: (context) => const CreateOrderPage(),
-                AppRoutes.products: (context) => const ProductsPage(),
-                AppRoutes.orders: (context) => const OrdersPage(),
-                AppRoutes.tables: (context) => const TablesPage(),
-                AppRoutes.promos: (context) => const VouchersPage(),
-                AppRoutes.stockProducts: (context) => const StockProductPage(),
-                AppRoutes.categories: (context) => const CategoriesPage(),
-                AppRoutes.taxes: (context) => const TaxesPage(),
-                AppRoutes.printer: (context) => const PrinterPage(),
-                AppRoutes.pin: (context) => const PinPage(),
-          },
-          onGenerateRoute: (settings) {
-            final title = AppRoutes.getTitle(settings.name ?? '/');
-            return MaterialPageRoute(
-              builder: (context) => PlaceholderPage(
-                title: title,
-                route: settings.name ?? '/',
+            BlocProvider(create: (context) => UserBloc(authRepository)),
+            BlocProvider(
+              create: (context) =>
+                  ProductBloc(productRepository, widget.cacheService),
+            ),
+            BlocProvider(create: (context) => OrderBloc(orderRepository)),
+            BlocProvider(
+              create: (context) => PromotionBloc(promotionRepository),
+            ),
+            BlocProvider(create: (context) => CategoryBloc(categoryRepository)),
+            BlocProvider(create: (context) => TaxBloc(taxRepository)),
+            BlocProvider(
+              create: (context) => StockProductBloc(stockProductRepository),
+            ),
+          ],
+          child: MaterialApp(
+            title: 'POS System',
+            debugShowCheckedModeBanner: false,
+            navigatorKey: NavigationService.navigatorKey,
+            theme: ThemeData(
+              colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue),
+              useMaterial3: true,
+            ),
+            home: UpgradeAlert(
+              child: BlocBuilder<AuthBloc, AuthState>(
+                builder: (context, state) {
+                  if (state is AuthAuthenticated) {
+                    return const CreateOrderPage();
+                  }
+                  return const LoginPage();
+                },
               ),
-              settings: settings,
-            );
-          },
+            ),
+            routes: {
+              AppRoutes.createOrder: (context) => const CreateOrderPage(),
+              AppRoutes.products: (context) => const ProductsPage(),
+              AppRoutes.orders: (context) => const OrdersPage(),
+              AppRoutes.tables: (context) => const TablesPage(),
+              AppRoutes.promos: (context) => const VouchersPage(),
+              AppRoutes.stockProducts: (context) => const StockProductPage(),
+              AppRoutes.categories: (context) => const CategoriesPage(),
+              AppRoutes.taxes: (context) => const TaxesPage(),
+              AppRoutes.printer: (context) => const PrinterPage(),
+              AppRoutes.pin: (context) => const PinPage(),
+            },
+            onGenerateRoute: (settings) {
+              final title = AppRoutes.getTitle(settings.name ?? '/');
+              return MaterialPageRoute(
+                builder: (context) =>
+                    PlaceholderPage(title: title, route: settings.name ?? '/'),
+                settings: settings,
+              );
+            },
+          ),
         ),
       ),
     );
