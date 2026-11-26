@@ -841,9 +841,7 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
                 as List<Map<String, dynamic>>;
 
         final checkerText = CheckerFormatter.formatCheckerSummaryWithMandarin(
-          orderNumber: _customerNameController.text.isEmpty
-              ? 'NEW'
-              : _customerNameController.text,
+          orderNumber: widget.orderId, // Use actual order ID
           tableNumber: _tableNumberController.text.isEmpty
               ? 'N/A'
               : _tableNumberController.text,
@@ -1081,9 +1079,7 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
             );
             final checkerReceipt =
                 CheckerFormatter.formatItemCheckerWithMandarin(
-                  orderNumber: _customerNameController.text.isEmpty
-                      ? 'NEW'
-                      : _customerNameController.text,
+                  orderNumber: widget.orderId, // Use actual order ID
                   tableNumber: _tableNumberController.text.isEmpty
                       ? 'N/A'
                       : _tableNumberController.text,

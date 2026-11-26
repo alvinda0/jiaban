@@ -27,7 +27,16 @@ class ImagePrinterService {
     try {
       debugPrint('🖼️ [IMAGE] Starting image conversion...');
 
-      final width = (paperWidthMm * 8 * dpiScale).toInt();
+      // 80mm thermal printer standard widths:
+      // - 203 DPI: 638.74px ≈ 640px
+      // - 180 DPI: 567.72px ≈ 576px (most common thermal standard)
+      // - Using 576px as standard for compatibility
+      final width = 576; // pixels for 80mm paper @ standard thermal 180 DPI
+      final maxTextWidth = width.toDouble(); // Full width, no margin
+
+      debugPrint(
+        '🖼️ [IMAGE] Paper width: 576px (80mm @ 180 DPI), dpiScale: $dpiScale',
+      );
 
       // Parse text dan extract font size commands
       final lines = _parseTextWithFontSizes(receiptText);
@@ -36,7 +45,9 @@ class ImagePrinterService {
 
       // Calculate height based on actual content
       double calculatedHeight = 0;
-      final lineHeight = 20.0 * dpiScale;
+      double maxRequiredWidth = maxTextWidth; // Track if we need wider canvas
+      final lineHeight =
+          16.0 * dpiScale; // Reduced from 20.0 for tighter spacing
 
       for (final lineInfo in lines) {
         final fontSize = lineInfo['fontSize'] as double;
@@ -67,27 +78,38 @@ class ImagePrinterService {
         if (text.isNotEmpty) {
           final displayLine = _processTextLine(text);
           final scaledFontSize = fontSize * dpiScale;
-          final scaledLineHeight = (20.0 * (fontSize / 12.0)) * dpiScale;
+          final scaledLineHeight =
+              (16.0 * (fontSize / 12.0)) *
+              dpiScale; // Reduced from 20.0 for tighter spacing
 
           textPainter.text = TextSpan(
             text: displayLine,
             style: TextStyle(
               color: textColor,
               fontSize: scaledFontSize,
-              fontFamily: 'monospace',
-              height: 1.4,
+              fontFamily: 'monospace', // Use system default monospace
+              height: 1.2,
               fontWeight: fontSize > 12 ? FontWeight.bold : FontWeight.normal,
               locale: const Locale('zh', 'CN'),
+              letterSpacing: 0, // Ensure no extra spacing
             ),
           );
 
-          textPainter.layout(maxWidth: (width - (15 * dpiScale)).toDouble());
+          // Layout dengan softWrap untuk handle long text
+          // Don't restrict to maxWidth - let text flow naturally
+          textPainter.layout(
+            maxWidth: double.infinity,
+          ); // Allow full text to render
 
-          textPainter.paint(canvas, Offset(8 * dpiScale, yOffset));
+          debugPrint(
+            '🖼️ [IMAGE] Line (${fontSize}pt): "$displayLine" -> width: ${textPainter.width.toStringAsFixed(2)}px / ${maxTextWidth}px',
+          );
+
+          textPainter.paint(canvas, Offset(0, yOffset));
 
           yOffset += scaledLineHeight;
         } else {
-          yOffset += (20.0 * dpiScale) * 0.7;
+          yOffset += (16.0 * dpiScale) * 0.7; // Reduced from 20.0
         }
       }
 

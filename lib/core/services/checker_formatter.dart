@@ -23,7 +23,7 @@ class CheckerFormatter {
 
   /// Format item checker untuk 1 item saja (per kitchen print) - dengan Mandarin SUPPORT
   /// Gunakan ini untuk image printing (checker dan per-item kitchen)
-  /// Optimized untuk full 80mm width
+  /// SUPER SIMPLE: hanya qty + nama + varian aja
   static String formatItemCheckerWithMandarin({
     required String orderNumber,
     required String tableNumber,
@@ -40,84 +40,55 @@ class CheckerFormatter {
     // JANGAN strip Mandarin - keep productName as is untuk image rendering
     final displayProductName = productName;
 
-    // Full width dash lines untuk maximize 80mm
-    final dashLineLarge = '=' * largeCharWidth; // 21 chars @ 24pt
-    final dashLineNormal = '=' * normalCharWidth; // 42 chars @ 12pt
-
-    // Header dengan centered text @ large font
-    buffer.writeln(textLargeSize);
-    _centerText(buffer, dashLineLarge, largeCharWidth);
-    _centerText(
-      buffer,
-      isAddedItems ? 'PESANAN BARU' : 'PESANAN DAPUR',
-      largeCharWidth,
-    );
-    _centerText(buffer, dashLineLarge, largeCharWidth);
-    buffer.writeln(textNormal);
-
-    // Order info @ normal font - left aligned, full width
-    buffer.writeln('');
-    buffer.writeln(_padRight('No. Pesanan: $orderNumber', normalCharWidth));
-    buffer.writeln(_padRight('Meja: $tableNumber', normalCharWidth));
-    buffer.writeln(_padRight('Item: $itemNumber', normalCharWidth));
-    final timeStr = DateTime.now().toString().substring(0, 16);
-    buffer.writeln(_padRight('Waktu: $timeStr', normalCharWidth));
-    buffer.writeln(_padRight(dashLineNormal, normalCharWidth));
-
-    // Product detail @ extra large font untuk maximize focus ke product name
-    buffer.writeln('');
+    // Header sederhana
     buffer.writeln(textLargeSize);
 
-    // Quantity pada baris pertama
-    buffer.writeln(_padRight('QTY: $quantity', largeCharWidth));
-
-    // Product name @ extra large (biggest!)
-    buffer.writeln(textExtraLargeSize); // Extra besar untuk product name!
-
-    // Product name - wrap untuk extra large font
-    final productLines = _wrapText(displayProductName, extraLargeCharWidth - 1);
-    for (final line in productLines) {
-      buffer.writeln(_padRight(line, extraLargeCharWidth));
-    }
-
+    final dashLine = '=' * largeCharWidth; // 21 chars @ 24pt
+    buffer.writeln(_padRight(dashLine, largeCharWidth));
+    buffer.writeln('');
+    buffer.writeln(_padRight('Dapur $categoryName', largeCharWidth));
+    buffer.writeln('');
+    buffer.writeln(_padRight(dashLine, largeCharWidth));
     buffer.writeln(textNormal);
 
-    // Category info @ normal font
-    if (categoryName.isNotEmpty) {
-      buffer.writeln('');
-      buffer.writeln(_padRight('Kategori: $categoryName', normalCharWidth));
-    }
+    // Item detail
+    buffer.writeln('');
+    buffer.writeln(textLargeSize);
+    buffer.writeln(_padRight('$quantity $displayProductName', largeCharWidth));
+    buffer.writeln(textNormal);
 
-    // Add variants jika ada
+    // Add variants jika ada @ large font
     if (variants != null && variants is List && variants.isNotEmpty) {
       buffer.writeln('');
-      buffer.writeln(_padRight('VARIAN:', normalCharWidth));
+      buffer.writeln(textLargeSize);
       for (var v in variants) {
         if (v is Map) {
-          final groupName = v['group_name'] ?? '';
           final optionName = v['option_name'] ?? '';
           if (optionName.isNotEmpty) {
-            final variantStr = '$groupName: $optionName';
-            buffer.writeln(_padRight('  - $variantStr', normalCharWidth));
+            // Wrap varian text jika terlalu panjang
+            final variantLines = _wrapText(optionName, largeCharWidth - 2);
+            for (final line in variantLines) {
+              buffer.writeln(_padRight(line, largeCharWidth));
+            }
           }
         }
       }
+      buffer.writeln(textNormal);
     }
 
     // Add notes jika ada
     if (notes != null && notes.toString().isNotEmpty) {
       buffer.writeln('');
-      buffer.writeln(_padRight('CATATAN:', normalCharWidth));
-      final noteLines = _wrapText(notes.toString(), normalCharWidth - 2);
-      for (final line in noteLines) {
-        buffer.writeln(_padRight('  $line', normalCharWidth));
-      }
+      buffer.writeln(textNormal);
+      buffer.writeln(
+        _padRight('catatan : ${notes.toString()}', normalCharWidth),
+      );
     }
 
     // Footer
     buffer.writeln('');
     buffer.writeln(textLargeSize);
-    _centerText(buffer, dashLineLarge, largeCharWidth);
+    buffer.writeln(_padRight(dashLine, largeCharWidth));
     buffer.writeln(textNormal);
     buffer.writeln('');
 
@@ -279,13 +250,15 @@ class CheckerFormatter {
     _centerText(buffer, dashLineLarge, largeCharWidth);
     buffer.writeln(textNormal);
 
-    // Order info @ normal font
+    // Order info @ large font
     buffer.writeln('');
-    buffer.writeln(_padRight('No. Pesanan: $orderNumber', normalCharWidth));
-    buffer.writeln(_padRight('Meja: $tableNumber', normalCharWidth));
+    buffer.writeln(textLargeSize);
+    buffer.writeln(_padRight('No. Pesanan: $orderNumber', largeCharWidth));
+    buffer.writeln(_padRight('Meja: $tableNumber', largeCharWidth));
     final timeStr = DateTime.now().toString().substring(0, 16);
-    buffer.writeln(_padRight('Waktu: $timeStr', normalCharWidth));
-    buffer.writeln(_padRight(dashLineNormal, normalCharWidth));
+    buffer.writeln(_padRight('Waktu: $timeStr', largeCharWidth));
+    buffer.writeln(_padRight(dashLineLarge, largeCharWidth));
+    buffer.writeln(textNormal);
 
     // List items @ large font dengan checkbox
     for (int i = 0; i < items.length; i++) {
@@ -294,9 +267,9 @@ class CheckerFormatter {
       final qty = item['qty'] ?? 0;
 
       buffer.writeln('');
-      buffer.writeln(textLargeSize);
+      buffer.writeln(textLargeSize); // Large font untuk item
 
-      // Checkbox + quantity + product name
+      // Checkbox + quantity + product name @ large
       final itemLine = '[] $qty x $productName';
       final itemLines = _wrapText(itemLine, largeCharWidth - 2);
       for (final line in itemLines) {
@@ -305,20 +278,29 @@ class CheckerFormatter {
 
       buffer.writeln(textNormal);
 
-      // Add variants @ normal font
+      // Add variants @ large font
       if (item['variants'] != null &&
           item['variants'] is List &&
           item['variants'].isNotEmpty) {
+        buffer.writeln(textLargeSize); // Large font untuk varian
         for (var v in item['variants']) {
           if (v is Map) {
             final groupName = v['group_name'] ?? '';
             final optionName = v['option_name'] ?? '';
             if (optionName.isNotEmpty) {
               final variantStr = '$groupName: $optionName';
-              buffer.writeln(_padRight('  + $variantStr', normalCharWidth));
+              // Wrap varian text jika terlalu panjang
+              final variantLines = _wrapText(
+                '  + $variantStr',
+                largeCharWidth - 2,
+              );
+              for (final line in variantLines) {
+                buffer.writeln(_padRight(line, largeCharWidth));
+              }
             }
           }
         }
+        buffer.writeln(textNormal);
       }
     }
 
@@ -380,19 +362,23 @@ class CheckerFormatter {
       buffer.writeln('[] $qty x $productName');
       buffer.writeln(textNormal);
 
-      // Add variants jika ada
+      // Add variants jika ada - large font
       if (item['variants'] != null &&
           item['variants'] is List &&
           item['variants'].isNotEmpty) {
+        buffer.writeln(textLargeSize); // Large font untuk varian
         for (var v in item['variants']) {
           if (v is Map) {
             final groupName = v['group_name'] ?? '';
             final optionName = v['option_name'] ?? '';
             if (optionName.isNotEmpty) {
-              buffer.writeln('  + $groupName: $optionName');
+              buffer.writeln(
+                _padRight('  + $groupName: $optionName', largeCharWidth),
+              );
             }
           }
         }
+        buffer.writeln(textNormal);
       }
     }
 
@@ -425,11 +411,14 @@ class CheckerFormatter {
     if (text.length >= width) {
       return text.substring(0, width);
     }
-    return text.padRight(width);
+    // Pad dengan spaces untuk fill penuh ke width
+    // Monospace font = setiap char sama width, jadi padding akan fill right edge
+    return text.padRight(width, ' ');
   }
 
   /// Helper: Wrap text ke multiple lines dengan max width
   /// Properly handle word wrapping tanpa potong di tengah kata
+  /// Also handle long words (like "text(中文)") by splitting at parenthesis or character level
   static List<String> _wrapText(String text, int maxWidth) {
     if (text.length <= maxWidth) {
       return [text];
@@ -440,7 +429,39 @@ class CheckerFormatter {
     String currentLine = '';
 
     for (final word in words) {
-      if (currentLine.isEmpty) {
+      // If single word is already too long, split it by parenthesis or character
+      if (word.length > maxWidth) {
+        // First try to break at parenthesis
+        if (word.contains('(')) {
+          final parts = word.split('(');
+          final beforeParen = parts[0];
+          final inParen = '(${parts.sublist(1).join('(')}';
+
+          if ((currentLine.length + 1 + beforeParen.length) <= maxWidth) {
+            currentLine += ' $beforeParen';
+          } else {
+            if (currentLine.isNotEmpty) lines.add(currentLine);
+            currentLine = beforeParen;
+          }
+          lines.add(currentLine);
+          currentLine = inParen;
+        } else {
+          // Break by character if no parenthesis
+          if (currentLine.isNotEmpty) {
+            lines.add(currentLine);
+            currentLine = '';
+          }
+          // Split long word into chunks
+          for (int i = 0; i < word.length; i += maxWidth) {
+            final chunk = word.substring(
+              i,
+              (i + maxWidth > word.length) ? word.length : i + maxWidth,
+            );
+            lines.add(chunk);
+          }
+          currentLine = '';
+        }
+      } else if (currentLine.isEmpty) {
         currentLine = word;
       } else if ((currentLine.length + 1 + word.length) <= maxWidth) {
         currentLine += ' $word';
