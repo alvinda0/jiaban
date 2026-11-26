@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:intl/intl.dart';
+
 import '../../data/models/order/order_detail.dart';
 import '../../data/models/order/split_bill_model.dart';
 import '../../data/repositories/order_repository.dart';
@@ -111,7 +114,7 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
   final List<_Bill> _bills = [];
   bool _isSaving = false;
   bool _isEditMode = false; // Start with view mode if existingSplits exist
-  
+
   // Store last payment details for printing receipt
   double? _lastTenderedAmount;
   double? _lastChangeAmount;
@@ -154,38 +157,40 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
       // Per Nominal: user input total akhir, kita reverse calculate
       // Total = (Subtotal - Diskon + SC + Tax)
       // Total = ((Subtotal - Diskon) * (1 + SC_rate)) * (1 + Tax_rate)
-      
+
       debugPrint('🔍 _calc nominal mode for bill "${bill.name}"');
       debugPrint('   _grandTotal: $_grandTotal, _factor: $_factor');
-      
+
       // Guard against invalid grandTotal
       if (_grandTotal <= 0 || !_grandTotal.isFinite) {
         debugPrint('⚠️ Invalid grandTotal, returning zero calc');
         return _Calc(0, 0, 0, 0, bill.nominal);
       }
-      
+
       // Hitung berapa porsi bill ini dari grand total
       final billRatio = bill.nominal / _grandTotal;
       debugPrint('   billRatio: $billRatio');
-      
+
       if (!billRatio.isFinite || billRatio < 0 || billRatio > 1.5) {
         debugPrint('⚠️ Invalid billRatio: $billRatio');
         return _Calc(0, 0, 0, 0, bill.nominal);
       }
-      
+
       // Hitung diskon proporsional
       final billDiscount = (_discount * billRatio).round();
-      
+
       // Subtotal sebelum diskon (reverse dari nominal)
       final subtotalAfterDiscount = bill.nominal / _factor;
       final rawSubtotal = (_orderSubtotal * billRatio).round();
-      
-      debugPrint('   billDiscount: $billDiscount, subtotalAfterDiscount: $subtotalAfterDiscount');
-      
+
+      debugPrint(
+        '   billDiscount: $billDiscount, subtotalAfterDiscount: $subtotalAfterDiscount',
+      );
+
       // SC dan Tax
       final sc = (subtotalAfterDiscount * widget.serviceChargeRate).round();
       final pb1 = ((subtotalAfterDiscount + sc) * widget.taxRate).round();
-      
+
       // Ensure values are finite
       return _Calc(
         rawSubtotal,
@@ -199,54 +204,60 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
     // Per Item: hitung subtotal raw dari items
     int rawSubtotal = 0;
     final consolidatedItems = _getConsolidatedItems();
-    
+
     debugPrint('🔍 Calculating bill "${bill.name}" (Per Item mode)');
     debugPrint('   bill.qty map: ${bill.qty}');
     debugPrint('   consolidated items: ${consolidatedItems.length}');
-    
+
     for (final item in consolidatedItems) {
       final itemId = item.id.toString();
       final qty = bill.qty[itemId] ?? 0;
       final itemSubtotal = qty * item.unitPrice.toInt();
-      
-      debugPrint('   - Item ${item.productName} (id=$itemId): qty=$qty, unitPrice=${item.unitPrice}, subtotal=$itemSubtotal');
-      
+
+      debugPrint(
+        '   - Item ${item.productName} (id=$itemId): qty=$qty, unitPrice=${item.unitPrice}, subtotal=$itemSubtotal',
+      );
+
       rawSubtotal += itemSubtotal;
     }
-    
+
     debugPrint('   -> rawSubtotal: $rawSubtotal');
     debugPrint('   -> _orderSubtotal: $_orderSubtotal, _discount: $_discount');
-    
+
     // Guard against division by zero
     int billDiscount = 0;
     if (_orderSubtotal > 0 && rawSubtotal > 0) {
       final discountVal = (rawSubtotal / _orderSubtotal * _discount);
       billDiscount = discountVal.isFinite ? discountVal.round() : 0;
-      debugPrint('   -> discountVal: $discountVal, billDiscount: $billDiscount');
+      debugPrint(
+        '   -> discountVal: $discountVal, billDiscount: $billDiscount',
+      );
     } else {
       debugPrint('   -> _orderSubtotal or rawSubtotal is 0, no discount');
     }
-    
+
     // Subtotal setelah diskon
     final subtotalAfterDiscount = (rawSubtotal - billDiscount).abs();
-    
+
     // Hitung SC dan Tax - ensure non-negative
-    final sc = subtotalAfterDiscount > 0 
+    final sc = subtotalAfterDiscount > 0
         ? (subtotalAfterDiscount * widget.serviceChargeRate).round()
         : 0;
     final pb1 = subtotalAfterDiscount > 0
         ? ((subtotalAfterDiscount + sc) * widget.taxRate).round()
         : 0;
     final total = subtotalAfterDiscount + sc + pb1;
-    
-    debugPrint('   -> discount: $billDiscount, SC: $sc, PB1: $pb1, total: $total');
-    
+
+    debugPrint(
+      '   -> discount: $billDiscount, SC: $sc, PB1: $pb1, total: $total',
+    );
+
     // Final guard: ensure all values are valid integers
     if (!total.isFinite || total < 0) {
       debugPrint('❌ Invalid total calculated: $total');
       return _Calc(rawSubtotal, billDiscount, sc, pb1, total.abs());
     }
-    
+
     return _Calc(rawSubtotal, billDiscount, sc, pb1, total);
   }
 
@@ -265,14 +276,16 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
   /// Get consolidated items - merge items with same product and variants
   List<OrderDetailItem> _getConsolidatedItems() {
     final Map<String, OrderDetailItem> consolidatedMap = {};
-    
+
     for (final item in widget.orderDetail.items) {
       // Create a key based on product + variants
       final variantKey = item.variants != null && item.variants!.isNotEmpty
-          ? item.variants!.map((v) => '${v.groupName}:${v.optionName}').join('|')
+          ? item.variants!
+                .map((v) => '${v.groupName}:${v.optionName}')
+                .join('|')
           : '';
       final key = '${item.id}|$variantKey';
-      
+
       if (consolidatedMap.containsKey(key)) {
         // Merge: add quantity to existing item
         final existing = consolidatedMap[key]!;
@@ -299,7 +312,7 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
         consolidatedMap[key] = item;
       }
     }
-    
+
     return consolidatedMap.values.toList();
   }
 
@@ -308,10 +321,12 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
   @override
   void initState() {
     super.initState();
-    
+
     // Load existing splits if available
     if (widget.existingSplits != null && widget.existingSplits!.isNotEmpty) {
-      debugPrint('🔵 Split Dialog: Loading existing ${widget.existingSplits!.length} splits - START IN READ MODE');
+      debugPrint(
+        '🔵 Split Dialog: Loading existing ${widget.existingSplits!.length} splits - START IN READ MODE',
+      );
       _loadExistingSplits();
       _isEditMode = false; // Start in view mode
     } else {
@@ -321,32 +336,38 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
       _bills.add(_Bill('Bill 2'));
       _isEditMode = true;
     }
-    
-    debugPrint('📊 Split Dialog: _isEditMode = $_isEditMode, _hasExistingSplits = ${widget.existingSplits != null && widget.existingSplits!.isNotEmpty}');
+
+    debugPrint(
+      '📊 Split Dialog: _isEditMode = $_isEditMode, _hasExistingSplits = ${widget.existingSplits != null && widget.existingSplits!.isNotEmpty}',
+    );
   }
 
   void _loadExistingSplits() {
     // Clear any existing bills
     _bills.clear();
-    
+
     for (int i = 0; i < widget.existingSplits!.length; i++) {
       final split = widget.existingSplits![i];
       final bill = _Bill(split.name.isNotEmpty ? split.name : 'Bill ${i + 1}');
-      
+
       // Load items for this bill (Per Item mode)
-      debugPrint('📌 Loading split bill "${bill.name}" with ${split.items.length} items');
+      debugPrint(
+        '📌 Loading split bill "${bill.name}" with ${split.items.length} items',
+      );
       for (final item in split.items) {
-        debugPrint('   - orderDetailId: ${item.orderDetailId}, qty: ${item.quantity}');
+        debugPrint(
+          '   - orderDetailId: ${item.orderDetailId}, qty: ${item.quantity}',
+        );
         bill.qty[item.orderDetailId] = item.quantity;
       }
-      
+
       // Load nominal amount for Per Nominal mode
       // Use amount (grand_total) which includes SC and tax
       bill.nominalCtrl.text = split.amount.toString();
-      
+
       _bills.add(bill);
     }
-    
+
     debugPrint('✅ Loaded ${_bills.length} bills from existing splits');
     debugPrint('📊 Bills data:');
     for (int i = 0; i < _bills.length; i++) {
@@ -400,7 +421,7 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
     try {
       // Get promo code from order if exists
       final promoCode = widget.orderDetail.promoCode;
-      
+
       // Create a temporary OrderDetail with split bill amount
       final billOrderDetail = OrderDetail(
         id: widget.orderDetail.id,
@@ -429,27 +450,33 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
         items: widget.orderDetail.items,
         paymentMethods: [],
       );
-      
+
       await payment_modal.showPaymentModal(
         context,
         orderDetail: billOrderDetail,
         initialPromoCode: widget.orderDetail.promoCode,
         onPay: (method, received, promoCode, payable) async {
-          await _processBillPayment(split, method, received, promoCode, payable);
+          await _processBillPayment(
+            split,
+            method,
+            received,
+            promoCode,
+            payable,
+          );
         },
-        onPaymentSuccess: (method, amount) async {
+        onPaymentSuccess: (method, amount, received, changeAmount) async {
           debugPrint('✅ Payment success callback triggered - printing receipt');
           try {
             await _printReceiptForBill(
               split,
               method,
-              tenderedAmount: _lastTenderedAmount,
-              changeAmount: _lastChangeAmount,
+              tenderedAmount: received,
+              changeAmount: changeAmount,
             );
           } catch (e) {
             debugPrint('⚠️ Print failed: $e');
           }
-          
+
           // After payment success and print, close the split bill dialog
           if (mounted) {
             await Future.delayed(const Duration(milliseconds: 500));
@@ -470,42 +497,48 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
     payment_modal.PaymentMethod method,
     double received,
     String? promoCode,
-    double payable, // ✅ Now receive the actual payable amount from payment modal
+    double
+    payable, // ✅ Now receive the actual payable amount from payment modal
   ) async {
     try {
       final tenderedAmount = method.isCash ? received : payable;
       var changeAmount = tenderedAmount - payable;
-      
+
       // Guard against invalid change amounts (Infinity, NaN, negative for cash)
       if (!changeAmount.isFinite) {
         debugPrint('❌ Invalid change amount: $changeAmount');
         _snack('❌ Nilai pembayaran tidak valid', color: _danger);
         return;
       }
-      
+
       // For cash payments, ensure change is not negative
       if (method.isCash && changeAmount < 0) {
-        debugPrint('❌ Insufficient cash: paid $tenderedAmount, required $payable');
-        _snack('❌ Uang tidak cukup! Kurang Rp ${formatRp((-changeAmount).toInt())}', color: _danger);
+        debugPrint(
+          '❌ Insufficient cash: paid $tenderedAmount, required $payable',
+        );
+        _snack(
+          '❌ Uang tidak cukup! Kurang Rp ${formatRp((-changeAmount).toInt())}',
+          color: _danger,
+        );
         return;
       }
-      
+
       // Ensure change is never negative (for non-cash, change should be 0)
       if (changeAmount < 0) {
         changeAmount = 0;
       }
-      
+
       // Store for printing receipt
       _lastTenderedAmount = tenderedAmount;
       _lastChangeAmount = changeAmount;
-      
+
       debugPrint('💳 Processing payment for bill ${split.id}');
       debugPrint('   Method: ${method.code}');
       debugPrint('   Amount: $payable');
       debugPrint('   Tendered: $tenderedAmount');
       debugPrint('   Change: $changeAmount');
       debugPrint('   Promo Code: $promoCode');
-      
+
       await widget.repository.addPayment(
         orderId: widget.orderDetail.id,
         paymentMethodId: method.code,
@@ -515,32 +548,35 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
         billId: split.id, // Pass bill_id for split payment
         voucherCode: promoCode, // Pass promo code as voucher
       );
-      
+
       if (!mounted) return;
-      
+
       // Show success message
       _snack('✅ Pembayaran ${split.name} berhasil!', color: _success);
-      
+
       // Don't close here - let the onPaymentSuccess callback handle closing
       // Just process the payment and return
     } catch (e) {
       debugPrint('❌ Error processing bill payment: $e');
       if (!mounted) return;
-      _snack('Error: ${e.toString().replaceAll('Exception: ', '')}', color: _danger);
+      _snack(
+        'Error: ${e.toString().replaceAll('Exception: ', '')}',
+        color: _danger,
+      );
       rethrow; // 👈 Important: re-throw so onPaymentSuccess tidak dipanggil
     }
   }
-  
+
   Widget _buildBillSummary(SplitBillModel split) {
     // Use values directly from API response - don't recalculate!
     // Backend sudah calculate dengan benar dengan voucher discount applied
-    
+
     int billSubtotal = split.subtotal.toInt();
     int billDiscount = split.discountAmount.toInt();
     int billSC = split.serviceChargeAmount.toInt();
     int billTax = split.taxAmount.toInt();
     int billTotal = split.amount.toInt();
-    
+
     return Column(
       children: [
         _viewAmountRow('Subtotal', billSubtotal),
@@ -558,11 +594,13 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
       // If bill already has payments, use those details for printing
       double? tenderedAmount;
       double? changeAmount;
-      
+
       if (split.payments.isNotEmpty) {
         // Use payment details from the first cash payment
         final cashPayment = split.payments.firstWhere(
-          (p) => p.paymentMethodType.toLowerCase() == 'cash' || p.paymentMethodType.toLowerCase() == 'tunai',
+          (p) =>
+              p.paymentMethodType.toLowerCase() == 'cash' ||
+              p.paymentMethodType.toLowerCase() == 'tunai',
           orElse: () => split.payments.first,
         );
         tenderedAmount = cashPayment.tenderedAmount?.toDouble();
@@ -571,27 +609,28 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
         // Bill not paid yet - ask for cash amount before printing
         double? cashAmount = await showDialog<double>(
           context: context,
-          builder: (context) => _CashAmountDialog(billAmount: split.amount.toDouble()),
+          builder: (context) =>
+              _CashAmountDialog(billAmount: split.amount.toDouble()),
         );
-        
+
         if (cashAmount == null || cashAmount < split.amount) {
           _snack('⚠️ Uang tidak cukup', color: _warning);
           return;
         }
-        
+
         tenderedAmount = cashAmount;
         changeAmount = cashAmount - split.amount;
       }
-      
+
       final printerRepo = PrinterRepository();
-      
+
       // Get cashier printer
       final cashierPrinter = await printerRepo.getCashierPrinter();
       if (cashierPrinter == null || !cashierPrinter.isEnabled) {
         _snack('⚠️ Printer tidak tersedia', color: Colors.orange);
         return;
       }
-      
+
       // Get store details for receipt header
       String? storeAddress;
       String? storePhone;
@@ -605,7 +644,7 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
       } catch (e) {
         debugPrint('⚠️ Could not fetch store details: $e');
       }
-      
+
       // Convert split bill items to CartItemData
       final cartItems = <CartItemData>[];
       for (final splitItem in split.items) {
@@ -617,29 +656,34 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
           );
         } catch (e) {
           // Item not found - use splitItem data instead
-          debugPrint('⚠️ Item not found in orderDetail: ${splitItem.orderDetailId}');
+          debugPrint(
+            '⚠️ Item not found in orderDetail: ${splitItem.orderDetailId}',
+          );
           orderItem = null;
         }
-        
+
         // Add item to cart - prefer orderItem for product name, fallback to splitItem
-        final productName = orderItem?.productName ?? splitItem.productName ?? 'Unknown Item';
-        
-        cartItems.add(CartItemData(
-          name: productName,
-          quantity: splitItem.quantity,
-          price: splitItem.unitPrice.toDouble(),
-          variants: orderItem?.variants?.map((v) => {
-            'option_name': '${v.groupName}: ${v.optionName}'
-          }).toList(),
-        ));
+        final productName =
+            orderItem?.productName ?? splitItem.productName ?? 'Unknown Item';
+
+        cartItems.add(
+          CartItemData(
+            name: productName,
+            quantity: splitItem.quantity,
+            price: splitItem.unitPrice.toDouble(),
+            variants: orderItem?.variants
+                ?.map((v) => {'option_name': '${v.groupName}: ${v.optionName}'})
+                .toList(),
+          ),
+        );
       }
-      
+
       // Format payment receipt using ReceiptFormatter with detailed items
       final receiptText = ReceiptFormatter.formatPaymentReceipt(
         orderId: widget.orderDetail.orderNumber,
         paymentTime: DateTime.now(),
         totalAmount: split.amount.toDouble(),
-        paymentMethod: 'CASH',  // ✅ Changed from 'CETAK' to 'CASH'
+        paymentMethod: 'CASH', // ✅ Changed from 'CETAK' to 'CASH'
         storeName: widget.orderDetail.storeName,
         storeAddress: storeAddress,
         storePhone: storePhone,
@@ -648,24 +692,24 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
         tableNumber: widget.orderDetail.tableNumber,
         customerName: widget.orderDetail.customerName,
         customerPhone: widget.orderDetail.customerPhone,
-        billLabel: split.name,  // ✅ Add bill label (e.g., "Bill 1")
+        billLabel: split.name, // ✅ Add bill label (e.g., "Bill 1")
         items: cartItems,
         subtotal: split.subtotal.toDouble(),
         discount: split.discountAmount.toDouble(),
         serviceCharge: split.serviceChargeAmount.toDouble(),
         tax: split.taxAmount.toDouble(),
-        tenderedAmount: tenderedAmount,  // ✅ Pass cash amount received
-        changeAmount: changeAmount,   // ✅ Pass change amount
+        tenderedAmount: tenderedAmount, // ✅ Pass cash amount received
+        changeAmount: changeAmount, // ✅ Pass change amount
       );
-      
+
       // Convert to ESC/POS bytes (with image processing)
       debugPrint('🖨️ [SPLIT PRINT] Converting receipt to ESC/POS format...');
       final bytes = await _textToPrinterBytesWithImage(receiptText);
-      
+
       // Send to printer via socket
       debugPrint('🖨️ [SPLIT PRINT] Sending to ${cashierPrinter.name}...');
       final success = await _sendToKitchenPrinter(cashierPrinter, bytes);
-      
+
       if (success) {
         debugPrint('✅ [SPLIT PRINT] Receipt printed successfully');
         _snack('✅ Cetak ${split.name} berhasil!', color: _success);
@@ -679,17 +723,22 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
     }
   }
 
-  Future<void> _printReceiptForBill(SplitBillModel split, payment_modal.PaymentMethod method, {double? tenderedAmount, double? changeAmount}) async {
+  Future<void> _printReceiptForBill(
+    SplitBillModel split,
+    payment_modal.PaymentMethod method, {
+    double? tenderedAmount,
+    double? changeAmount,
+  }) async {
     try {
       final printerRepo = PrinterRepository();
-      
+
       // Get cashier printer
       final cashierPrinter = await printerRepo.getCashierPrinter();
       if (cashierPrinter == null || !cashierPrinter.isEnabled) {
         debugPrint('⚠️ Cashier printer tidak tersedia');
         return;
       }
-      
+
       // Get store details for receipt header
       String? storeAddress;
       String? storePhone;
@@ -703,7 +752,7 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
       } catch (e) {
         debugPrint('⚠️ Could not fetch store details: $e');
       }
-      
+
       // Convert split bill items to CartItemData
       final cartItems = <CartItemData>[];
       for (final splitItem in split.items) {
@@ -715,28 +764,34 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
           );
         } catch (e) {
           // Item not found - use splitItem data instead
-          debugPrint('⚠️ Item not found in orderDetail: ${splitItem.orderDetailId}');
+          debugPrint(
+            '⚠️ Item not found in orderDetail: ${splitItem.orderDetailId}',
+          );
           orderItem = null;
         }
-        
+
         // Add item to cart - prefer orderItem for product name, fallback to splitItem
-        final productName = orderItem?.productName ?? splitItem.productName ?? 'Unknown Item';
-        
-        cartItems.add(CartItemData(
-          name: productName,
-          quantity: splitItem.quantity,
-          price: splitItem.unitPrice.toDouble(),
-          variants: orderItem?.variants?.map((v) => {
-            'option_name': '${v.groupName}: ${v.optionName}'
-          }).toList(),
-        ));
+        final productName =
+            orderItem?.productName ?? splitItem.productName ?? 'Unknown Item';
+
+        cartItems.add(
+          CartItemData(
+            name: productName,
+            quantity: splitItem.quantity,
+            price: splitItem.unitPrice.toDouble(),
+            variants: orderItem?.variants
+                ?.map((v) => {'option_name': '${v.groupName}: ${v.optionName}'})
+                .toList(),
+          ),
+        );
       }
-      
+
       // Format payment receipt using ReceiptFormatter with detailed items
       final receiptText = ReceiptFormatter.formatPaymentReceipt(
         orderId: widget.orderDetail.orderNumber,
         paymentTime: DateTime.now(),
-        totalAmount: split.amount.toDouble(),  // ✅ Use amount (grand_total), not paidAmount
+        totalAmount: split.amount
+            .toDouble(), // ✅ Use amount (grand_total), not paidAmount
         paymentMethod: method.label,
         storeName: widget.orderDetail.storeName,
         storeAddress: storeAddress,
@@ -746,24 +801,24 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
         tableNumber: widget.orderDetail.tableNumber,
         customerName: widget.orderDetail.customerName,
         customerPhone: widget.orderDetail.customerPhone,
-        billLabel: split.name,  // ✅ Add bill label (e.g., "Bill 3")
+        billLabel: split.name, // ✅ Add bill label (e.g., "Bill 3")
         items: cartItems,
         subtotal: split.subtotal.toDouble(),
         discount: split.discountAmount.toDouble(),
         serviceCharge: split.serviceChargeAmount.toDouble(),
         tax: split.taxAmount.toDouble(),
-        tenderedAmount: tenderedAmount,  // ✅ Pass tendered amount
-        changeAmount: changeAmount,  // ✅ Pass change amount
+        tenderedAmount: tenderedAmount, // ✅ Pass tendered amount
+        changeAmount: changeAmount, // ✅ Pass change amount
       );
-      
+
       // Convert to ESC/POS bytes (with image processing)
       debugPrint('🖨️ [SPLIT PAYMENT] Converting receipt to ESC/POS format...');
       final bytes = await _textToPrinterBytesWithImage(receiptText);
-      
+
       // Send to printer via socket
       debugPrint('🖨️ [SPLIT PAYMENT] Sending to ${cashierPrinter.name}...');
       final success = await _sendToKitchenPrinter(cashierPrinter, bytes);
-      
+
       if (success) {
         debugPrint('✅ [SPLIT PAYMENT] Receipt printed successfully');
       } else {
@@ -774,6 +829,7 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
       rethrow;
     }
   }
+
   /// Convert text ke bytes untuk thermal printer (ESC/POS commands)
   /// Handles IMAGE_START/IMAGE_END markers by downloading and converting logo
   Future<List<int>> _textToPrinterBytesWithImage(String text) async {
@@ -792,7 +848,7 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
     bool inImageBlock = false;
     String? logoUrl;
     List<String> textLines = [];
-    
+
     for (final line in lines) {
       if (line.contains('[IMAGE_START]')) {
         inImageBlock = true;
@@ -808,18 +864,20 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
     // Process logo image if found
     if (logoUrl != null && logoUrl.isNotEmpty) {
       debugPrint('🖼️ Downloading logo from: $logoUrl');
-      
+
       // Center align before logo
       bytes.addAll([esc, 0x61, 0x01]); // ESC a 1 - Center alignment
-      
-      final imageBytes = await ReceiptFormatter.downloadAndConvertImageToEscPos(logoUrl);
+
+      final imageBytes = await ReceiptFormatter.downloadAndConvertImageToEscPos(
+        logoUrl,
+      );
       if (imageBytes.isNotEmpty) {
         bytes.addAll(imageBytes);
         // Add line feed after image
         bytes.add(0x0A);
         bytes.add(0x0A);
       }
-      
+
       // Back to left align
       bytes.addAll([esc, 0x61, 0x00]); // ESC a 0 - Left alignment
     }
@@ -851,7 +909,10 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
 
     // Remove image markers from text (diproses async di _textToPrinterBytesWithImage)
     String cleanText = text;
-    cleanText = cleanText.replaceAll(RegExp(r'\[IMAGE_START\].*?\[IMAGE_END\]', dotAll: true), '');
+    cleanText = cleanText.replaceAll(
+      RegExp(r'\[IMAGE_START\].*?\[IMAGE_END\]', dotAll: true),
+      '',
+    );
 
     // Add text
     bytes.addAll(const Utf8Encoder().convert(cleanText));
@@ -866,10 +927,15 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
   }
 
   /// Send data ke printer via socket
-  Future<bool> _sendToKitchenPrinter(PrinterConfig printer, List<int> data) async {
+  Future<bool> _sendToKitchenPrinter(
+    PrinterConfig printer,
+    List<int> data,
+  ) async {
     try {
-      debugPrint('🔌 [SOCKET] Connecting to ${printer.name} at ${printer.ip}:${printer.port}');
-      
+      debugPrint(
+        '🔌 [SOCKET] Connecting to ${printer.name} at ${printer.ip}:${printer.port}',
+      );
+
       final socket = await Socket.connect(
         printer.ip,
         int.parse(printer.port),
@@ -923,13 +989,13 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
       final splitData = <String, dynamic>{
         'name': bill.name.isNotEmpty ? bill.name : 'Unnamed Bill',
         'is_complimentary': false,
-        'notes': '',  // Backend requires this field as String (not nullable)
+        'notes': '', // Backend requires this field as String (not nullable)
         'subtotal': c.subtotal,
         'service_charge': c.sc,
         'tax': c.pb1,
         'total': c.total,
       };
-      
+
       if (_mode == SplitMode.item) {
         final consolidatedItems = _getConsolidatedItems();
         splitData['items'] = consolidatedItems
@@ -945,7 +1011,7 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
             .toList();
         debugPrint('📤 Split "${bill.name}" items: ${splitData['items']}');
       }
-      
+
       return splitData;
     }).toList();
 
@@ -966,19 +1032,24 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
 
     setState(() => _isSaving = true);
     try {
-      await widget.repository
-          .createSplits(widget.orderDetail.id, _buildRequestBody());
+      await widget.repository.createSplits(
+        widget.orderDetail.id,
+        _buildRequestBody(),
+      );
       if (!mounted) return;
       Navigator.of(context).pop(true);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(_isEditMode 
-              ? '✅ Split bill berhasil diupdate' 
-              : '✅ Split bill berhasil disimpan'),
+          content: Text(
+            _isEditMode
+                ? '✅ Split bill berhasil diupdate'
+                : '✅ Split bill berhasil disimpan',
+          ),
           backgroundColor: _success,
           behavior: SnackBarBehavior.floating,
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
         ),
       );
     } catch (e) {
@@ -990,7 +1061,8 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
 
   // ---------- Helpers ----------
 
-  bool get _hasExistingSplits => widget.existingSplits != null && widget.existingSplits!.isNotEmpty;
+  bool get _hasExistingSplits =>
+      widget.existingSplits != null && widget.existingSplits!.isNotEmpty;
 
   String _formatCurrency(num amount) {
     final text = NumberFormat.currency(
@@ -1008,14 +1080,16 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
 
   @override
   Widget build(BuildContext context) {
-    debugPrint('🎨 Split Dialog build: _hasExistingSplits=$_hasExistingSplits, _isEditMode=$_isEditMode');
-    
+    debugPrint(
+      '🎨 Split Dialog build: _hasExistingSplits=$_hasExistingSplits, _isEditMode=$_isEditMode',
+    );
+
     // Show view mode if has existing splits and not in edit mode
     if (_hasExistingSplits && !_isEditMode) {
       debugPrint('📖 Showing VIEW MODE');
       return _buildViewMode();
     }
-    
+
     debugPrint('✏️ Showing EDIT/CREATE MODE');
     // Show edit mode
     return Dialog(
@@ -1103,8 +1177,10 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
                   color: _bg,
                   borderRadius: BorderRadius.circular(20),
                 ),
-                child: Text(widget.invoiceNumber!,
-                    style: const TextStyle(fontSize: 10, color: _muted)),
+                child: Text(
+                  widget.invoiceNumber!,
+                  style: const TextStyle(fontSize: 10, color: _muted),
+                ),
               ),
             ],
             const Spacer(),
@@ -1122,16 +1198,24 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
   Widget _buildViewContent() {
     // Check if order is already paid (full order payment, not per split)
     final isOrderPaid = widget.orderDetail.status.toLowerCase() == 'paid';
-    
+
     // Get all payments from order detail (like in website: payments prop)
     final allPayments = widget.orderDetail.paymentMethods
-        .where((p) => p.status.toLowerCase() == 'paid' || p.status.toLowerCase() == 'completed')
+        .where(
+          (p) =>
+              p.status.toLowerCase() == 'paid' ||
+              p.status.toLowerCase() == 'completed',
+        )
         .toList();
-    
+
     // Check if order has full payment at order level
-    final totalPaid = allPayments.fold<int>(0, (sum, payment) => sum + (payment.amount ?? 0));
-    final hasFullOrderPayment = allPayments.isNotEmpty && totalPaid >= _grandTotal;
-    
+    final totalPaid = allPayments.fold<int>(
+      0,
+      (sum, payment) => sum + (payment.amount ?? 0),
+    );
+    final hasFullOrderPayment =
+        allPayments.isNotEmpty && totalPaid >= _grandTotal;
+
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -1160,15 +1244,23 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
                 _viewAmountRow('Subtotal', _orderSubtotal),
                 _viewAmountRow('Diskon', -_discount, color: _danger),
                 _viewAmountRow('Setelah Diskon', _afterDiscount),
-                _viewAmountRow('SC', (_afterDiscount * widget.serviceChargeRate).round()),
-                _viewAmountRow('PB1', ((_afterDiscount * (1 + widget.serviceChargeRate)) * widget.taxRate).round()),
+                _viewAmountRow(
+                  'SC',
+                  (_afterDiscount * widget.serviceChargeRate).round(),
+                ),
+                _viewAmountRow(
+                  'PB1',
+                  ((_afterDiscount * (1 + widget.serviceChargeRate)) *
+                          widget.taxRate)
+                      .round(),
+                ),
                 const Divider(height: 16),
                 _viewAmountRow('Total Order', _grandTotal, bold: true),
               ],
             ),
           ),
           const SizedBox(height: 16),
-          
+
           // Bills List Header
           Row(
             children: [
@@ -1199,7 +1291,7 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
             ],
           ),
           const SizedBox(height: 12),
-          
+
           // Bills as horizontal cards
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
@@ -1209,10 +1301,12 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
                 final index = entry.key;
                 final split = entry.value;
                 final color = _billColor(index);
-                
+
                 return Container(
                   width: 280,
-                  margin: EdgeInsets.only(right: index < widget.existingSplits!.length - 1 ? 12 : 0),
+                  margin: EdgeInsets.only(
+                    right: index < widget.existingSplits!.length - 1 ? 12 : 0,
+                  ),
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(12),
@@ -1285,14 +1379,16 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
                                 style: TextStyle(
                                   fontSize: 9,
                                   fontWeight: FontWeight.w700,
-                                  color: split.status == 'paid' ? _success : _muted,
+                                  color: split.status == 'paid'
+                                      ? _success
+                                      : _muted,
                                 ),
                               ),
                             ),
                           ],
                         ),
                       ),
-                      
+
                       // Bill Items (if any)
                       if (split.items.isNotEmpty)
                         Padding(
@@ -1311,15 +1407,18 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
                               const SizedBox(height: 6),
                               ...split.items.map((item) {
                                 // Find product name from order detail
-                                final orderItem = widget.orderDetail.items.firstWhere(
-                                  (oi) => oi.id == item.orderDetailId,
-                                  orElse: () => widget.orderDetail.items.first,
-                                );
-                                
+                                final orderItem = widget.orderDetail.items
+                                    .firstWhere(
+                                      (oi) => oi.id == item.orderDetailId,
+                                      orElse: () =>
+                                          widget.orderDetail.items.first,
+                                    );
+
                                 return Padding(
                                   padding: const EdgeInsets.only(bottom: 6),
                                   child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
                                       Row(
                                         children: [
@@ -1344,7 +1443,9 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
                                             ),
                                           ),
                                           Text(
-                                            _formatCurrency(item.quantity * item.unitPrice),
+                                            _formatCurrency(
+                                              item.quantity * item.unitPrice,
+                                            ),
                                             style: const TextStyle(
                                               fontSize: 11,
                                               fontWeight: FontWeight.w600,
@@ -1354,19 +1455,30 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
                                         ],
                                       ),
                                       // Show variants jika ada - hanya 1 kali per item
-                                      if (orderItem.variants != null && orderItem.variants!.isNotEmpty)
+                                      if (orderItem.variants != null &&
+                                          orderItem.variants!.isNotEmpty)
                                         Padding(
-                                          padding: const EdgeInsets.only(left: 12, top: 2),
+                                          padding: const EdgeInsets.only(
+                                            left: 12,
+                                            top: 2,
+                                          ),
                                           child: Column(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
                                             children: [
-                                              ...orderItem.variants!.take(1).map((v) => Text(
-                                                '  + ${v.groupName}: ${v.optionName}',
-                                                style: const TextStyle(
-                                                  fontSize: 9,
-                                                  color: Color(0xFF6B7280),
-                                                ),
-                                              )),
+                                              ...orderItem.variants!
+                                                  .take(1)
+                                                  .map(
+                                                    (v) => Text(
+                                                      '  + ${v.groupName}: ${v.optionName}',
+                                                      style: const TextStyle(
+                                                        fontSize: 9,
+                                                        color: Color(
+                                                          0xFF6B7280,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
                                             ],
                                           ),
                                         ),
@@ -1389,7 +1501,7 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
                             ),
                           ),
                         ),
-                      
+
                       // Bill Amounts
                       Container(
                         padding: const EdgeInsets.all(12),
@@ -1405,10 +1517,14 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
                             _buildBillSummary(split),
                             if (split.paidAmount > 0) ...[
                               const Divider(height: 12),
-                              _viewAmountRow('Dibayar', split.paidAmount, color: _success),
+                              _viewAmountRow(
+                                'Dibayar',
+                                split.paidAmount,
+                                color: _success,
+                              ),
                             ],
                             const SizedBox(height: 12),
-                            
+
                             // Payment Button and Print Button
                             Row(
                               children: [
@@ -1421,7 +1537,9 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
                                     style: OutlinedButton.styleFrom(
                                       foregroundColor: _ink,
                                       side: const BorderSide(color: _line),
-                                      padding: const EdgeInsets.symmetric(vertical: 10),
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 10,
+                                      ),
                                       shape: RoundedRectangleBorder(
                                         borderRadius: BorderRadius.circular(8),
                                       ),
@@ -1440,26 +1558,50 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
                                 // Pay Button
                                 Expanded(
                                   child: ElevatedButton.icon(
-                                    onPressed: (isOrderPaid || hasFullOrderPayment || split.status == 'paid' || split.payments.isNotEmpty) ? null : () async {
-                                      // Show payment modal for this bill
-                                      await _showPaymentForBill(split);
-                                    },
+                                    onPressed:
+                                        (isOrderPaid ||
+                                            hasFullOrderPayment ||
+                                            split.status == 'paid' ||
+                                            split.payments.isNotEmpty)
+                                        ? null
+                                        : () async {
+                                            // Show payment modal for this bill
+                                            await _showPaymentForBill(split);
+                                          },
                                     style: ElevatedButton.styleFrom(
-                                      backgroundColor: (isOrderPaid || hasFullOrderPayment || split.status == 'paid' || split.payments.isNotEmpty) ? Colors.grey[400] : _success,
+                                      backgroundColor:
+                                          (isOrderPaid ||
+                                              hasFullOrderPayment ||
+                                              split.status == 'paid' ||
+                                              split.payments.isNotEmpty)
+                                          ? Colors.grey[400]
+                                          : _success,
                                       foregroundColor: Colors.white,
                                       disabledBackgroundColor: Colors.grey[300],
                                       disabledForegroundColor: Colors.grey[600],
-                                      padding: const EdgeInsets.symmetric(vertical: 10),
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 10,
+                                      ),
                                       shape: RoundedRectangleBorder(
                                         borderRadius: BorderRadius.circular(8),
                                       ),
                                     ),
                                     icon: Icon(
-                                      (isOrderPaid || hasFullOrderPayment || split.status == 'paid' || split.payments.isNotEmpty) ? Icons.check_circle : Icons.payment,
+                                      (isOrderPaid ||
+                                              hasFullOrderPayment ||
+                                              split.status == 'paid' ||
+                                              split.payments.isNotEmpty)
+                                          ? Icons.check_circle
+                                          : Icons.payment,
                                       size: 16,
                                     ),
                                     label: Text(
-                                      (isOrderPaid || hasFullOrderPayment || split.status == 'paid' || split.payments.isNotEmpty) ? 'Sudah Dibayar' : 'Bayar',
+                                      (isOrderPaid ||
+                                              hasFullOrderPayment ||
+                                              split.status == 'paid' ||
+                                              split.payments.isNotEmpty)
+                                          ? 'Sudah Dibayar'
+                                          : 'Bayar',
                                       style: const TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w700,
@@ -1469,7 +1611,7 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
                                 ),
                               ],
                             ),
-                            
+
                             // Payment Method Info (display bill payments from backend)
                             if (split.payments.isNotEmpty) ...[
                               const SizedBox(height: 8),
@@ -1478,7 +1620,9 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
                                 decoration: BoxDecoration(
                                   color: _success.withAlpha(20),
                                   borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(color: _success.withAlpha(100)),
+                                  border: Border.all(
+                                    color: _success.withAlpha(100),
+                                  ),
                                 ),
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1491,7 +1635,9 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
                                           height: 12,
                                           decoration: BoxDecoration(
                                             color: _success,
-                                            borderRadius: BorderRadius.circular(2),
+                                            borderRadius: BorderRadius.circular(
+                                              2,
+                                            ),
                                           ),
                                         ),
                                         const SizedBox(width: 6),
@@ -1506,14 +1652,21 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
                                       ],
                                     ),
                                     const SizedBox(height: 8),
-                                    
+
                                     // Display all payments for this bill
-                                    ...split.payments.asMap().entries.map((entry) {
+                                    ...split.payments.asMap().entries.map((
+                                      entry,
+                                    ) {
                                       final paymentIndex = entry.key;
                                       final payment = entry.value;
-                                      final isCash = payment.paymentMethodType.toLowerCase() == 'cash' || 
-                                                     payment.paymentMethodType.toLowerCase() == 'tunai';
-                                      
+                                      final isCash =
+                                          payment.paymentMethodType
+                                                  .toLowerCase() ==
+                                              'cash' ||
+                                          payment.paymentMethodType
+                                                  .toLowerCase() ==
+                                              'tunai';
+
                                       return _buildPaymentMethodItem(
                                         paymentIndex: paymentIndex,
                                         paymentName: payment.paymentMethodName,
@@ -1542,7 +1695,12 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
     );
   }
 
-  Widget _viewAmountRow(String label, int amount, {bool bold = false, Color? color}) {
+  Widget _viewAmountRow(
+    String label,
+    int amount, {
+    bool bold = false,
+    Color? color,
+  }) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
@@ -1582,7 +1740,7 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (paymentIndex > 0) const SizedBox(height: 12),
-        
+
         // Payment method name and amount
         Row(
           children: [
@@ -1615,7 +1773,7 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
             ),
           ],
         ),
-        
+
         // Cash details (indented)
         if (isCash) ...[
           if (tenderedAmount != null) ...[
@@ -1627,10 +1785,7 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
                 children: [
                   Text(
                     'Uang Diterima:',
-                    style: TextStyle(
-                      fontSize: 9,
-                      color: _success,
-                    ),
+                    style: TextStyle(fontSize: 9, color: _success),
                   ),
                   Text(
                     _formatCurrency(tenderedAmount),
@@ -1653,10 +1808,7 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
                 children: [
                   Text(
                     'Kembalian:',
-                    style: TextStyle(
-                      fontSize: 9,
-                      color: _success,
-                    ),
+                    style: TextStyle(fontSize: 9, color: _success),
                   ),
                   Text(
                     _formatCurrency(changeAmount),
@@ -1671,7 +1823,7 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
             ),
           ],
         ],
-        
+
         // Paid timestamp
         if (paidAt != null) ...[
           const SizedBox(height: 6),
@@ -1682,11 +1834,7 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
             ),
             child: Row(
               children: [
-                Icon(
-                  Icons.check_circle,
-                  size: 10,
-                  color: _success,
-                ),
+                Icon(Icons.check_circle, size: 10, color: _success),
                 const SizedBox(width: 4),
                 Expanded(
                   child: Text(
@@ -1713,7 +1861,7 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
     final isOrderPaid = widget.orderDetail.status.toLowerCase() == 'paid';
     final isOrderVoid = widget.orderDetail.status.toLowerCase() == 'void';
     final canEdit = !isOrderPaid && !isOrderVoid;
-    
+
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
       decoration: const BoxDecoration(
@@ -1730,7 +1878,10 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
                 style: OutlinedButton.styleFrom(
                   foregroundColor: _ink,
                   side: const BorderSide(color: _line),
-                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 12,
+                  ),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(8),
                   ),
@@ -1752,7 +1903,10 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
                   foregroundColor: Colors.white,
                   disabledBackgroundColor: Colors.grey[300],
                   disabledForegroundColor: Colors.grey[600],
-                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 12,
+                  ),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(8),
                   ),
@@ -1789,17 +1943,21 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Icon(
-                _hasExistingSplits && _isEditMode ? Icons.edit_rounded : Icons.call_split_rounded,
-                color: Colors.white, 
+                _hasExistingSplits && _isEditMode
+                    ? Icons.edit_rounded
+                    : Icons.call_split_rounded,
+                color: Colors.white,
                 size: 17,
               ),
             ),
             const SizedBox(width: 10),
             Text(
-              _hasExistingSplits && _isEditMode ? 'Edit Split Bill' : 'Split Bill',
+              _hasExistingSplits && _isEditMode
+                  ? 'Edit Split Bill'
+                  : 'Split Bill',
               style: const TextStyle(
-                fontSize: 15, 
-                fontWeight: FontWeight.w800, 
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
                 color: _ink,
               ),
             ),
@@ -1811,8 +1969,10 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
                   color: _bg,
                   borderRadius: BorderRadius.circular(20),
                 ),
-                child: Text(widget.invoiceNumber!,
-                    style: const TextStyle(fontSize: 10, color: _muted)),
+                child: Text(
+                  widget.invoiceNumber!,
+                  style: const TextStyle(fontSize: 10, color: _muted),
+                ),
               ),
             ],
             if (_hasExistingSplits && _isEditMode) ...[
@@ -1827,7 +1987,7 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
                 child: const Text(
                   'EDIT MODE',
                   style: TextStyle(
-                    fontSize: 9, 
+                    fontSize: 9,
                     fontWeight: FontWeight.w700,
                     color: Color(0xFFD97706),
                   ),
@@ -1876,15 +2036,23 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
                 _viewAmountRow('Subtotal', _orderSubtotal),
                 _viewAmountRow('Diskon', -_discount, color: _danger),
                 _viewAmountRow('Setelah Diskon', _afterDiscount),
-                _viewAmountRow('SC', (_afterDiscount * widget.serviceChargeRate).round()),
-                _viewAmountRow('PB1', ((_afterDiscount * (1 + widget.serviceChargeRate)) * widget.taxRate).round()),
+                _viewAmountRow(
+                  'SC',
+                  (_afterDiscount * widget.serviceChargeRate).round(),
+                ),
+                _viewAmountRow(
+                  'PB1',
+                  ((_afterDiscount * (1 + widget.serviceChargeRate)) *
+                          widget.taxRate)
+                      .round(),
+                ),
                 const Divider(height: 16),
                 _viewAmountRow('Total Order', _grandTotal, bold: true),
               ],
             ),
           ),
           const SizedBox(height: 16),
-          
+
           // Mode Toggle
           _buildModeToggle(),
         ],
@@ -1911,11 +2079,14 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
               children: [
                 Icon(icon, size: 16, color: selected ? Colors.white : _muted),
                 const SizedBox(width: 8),
-                Text(label,
-                    style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: selected ? Colors.white : _muted)),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: selected ? Colors.white : _muted,
+                  ),
+                ),
               ],
             ),
           ),
@@ -1975,15 +2146,18 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
             child: OutlinedButton.icon(
               onPressed: _addBill,
               icon: const Icon(Icons.add_rounded, size: 14),
-              label: const Text('Tambah Bill',
-                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700)),
+              label: const Text(
+                'Tambah Bill',
+                style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700),
+              ),
               style: OutlinedButton.styleFrom(
                 foregroundColor: _ink,
                 backgroundColor: Colors.white,
                 side: const BorderSide(color: _ink),
                 padding: const EdgeInsets.symmetric(horizontal: 10),
                 shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8)),
+                  borderRadius: BorderRadius.circular(8),
+                ),
               ),
             ),
           ),
@@ -2004,10 +2178,12 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
           children: _bills.asMap().entries.map((entry) {
             final index = entry.key;
             final bill = entry.value;
-            
+
             return Container(
               width: 280,
-              margin: EdgeInsets.only(right: index < _bills.length - 1 ? 12 : 0),
+              margin: EdgeInsets.only(
+                right: index < _bills.length - 1 ? 12 : 0,
+              ),
               child: _buildBillCard(index, bill),
             );
           }).toList(),
@@ -2093,15 +2269,21 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
                     onPressed: () => _removeBill(index),
                     visualDensity: VisualDensity.compact,
                     padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
-                    icon: const Icon(Icons.delete_outline_rounded,
-                        size: 18, color: _danger),
+                    constraints: const BoxConstraints(
+                      minWidth: 30,
+                      minHeight: 30,
+                    ),
+                    icon: const Icon(
+                      Icons.delete_outline_rounded,
+                      size: 18,
+                      color: _danger,
+                    ),
                     tooltip: 'Hapus Bill',
                   ),
               ],
             ),
           ),
-          
+
           // Bill Input/Content
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
@@ -2121,7 +2303,9 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
                       TextField(
                         controller: bill.nominalCtrl,
                         keyboardType: TextInputType.number,
-                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                        ],
                         style: const TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w800,
@@ -2160,7 +2344,7 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
                     ),
                   ),
           ),
-          
+
           // Bill Calculation Summary
           Container(
             padding: const EdgeInsets.all(12),
@@ -2218,8 +2402,11 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
               borderRadius: BorderRadius.circular(6),
               border: Border.all(color: enabled ? _line : Colors.transparent),
             ),
-            child: Icon(icon,
-                size: 14, color: enabled ? _ink : const Color(0xFFD1D5DB)),
+            child: Icon(
+              icon,
+              size: 14,
+              color: enabled ? _ink : const Color(0xFFD1D5DB),
+            ),
           ),
         );
       }
@@ -2232,7 +2419,9 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
           color: selected ? _tint(accent, 14) : Colors.white,
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
-              color: selected ? accent : _line, width: selected ? 1.2 : 1),
+            color: selected ? accent : _line,
+            width: selected ? 1.2 : 1,
+          ),
         ),
         child: Row(
           children: [
@@ -2240,21 +2429,25 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(item.productName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                          color: _ink)),
+                  Text(
+                    item.productName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      color: _ink,
+                    ),
+                  ),
                   Text(
                     '${total}x ${_formatCurrency(item.unitPrice)}'
                     '${usedElsewhere > 0 ? '  •  ${usedElsewhere}x lain' : ''}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                        fontSize: 8,
-                        color: usedElsewhere > 0 ? _warning : _muted),
+                      fontSize: 8,
+                      color: usedElsewhere > 0 ? _warning : _muted,
+                    ),
                   ),
                 ],
               ),
@@ -2266,29 +2459,47 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    stepBtn(Icons.remove_rounded,
-                        mine > 0 ? () => setState(() => bill.qty[id] = mine - 1) : null),
+                    stepBtn(
+                      Icons.remove_rounded,
+                      mine > 0
+                          ? () => setState(() => bill.qty[id] = mine - 1)
+                          : null,
+                    ),
                     Container(
                       constraints: const BoxConstraints(minWidth: 20),
                       alignment: Alignment.center,
-                      child: Text('$mine',
-                          style: const TextStyle(
-                              fontSize: 11, fontWeight: FontWeight.w800, color: _ink)),
+                      child: Text(
+                        '$mine',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: _ink,
+                        ),
+                      ),
                     ),
-                    stepBtn(Icons.add_rounded,
-                        mine < available ? () => setState(() => bill.qty[id] = mine + 1) : null),
+                    stepBtn(
+                      Icons.add_rounded,
+                      mine < available
+                          ? () => setState(() => bill.qty[id] = mine + 1)
+                          : null,
+                    ),
                     if (available > 0 && mine < available)
                       TextButton(
-                        onPressed: () => setState(() => bill.qty[id] = available),
+                        onPressed: () =>
+                            setState(() => bill.qty[id] = available),
                         style: TextButton.styleFrom(
                           foregroundColor: accent,
                           visualDensity: VisualDensity.compact,
                           padding: const EdgeInsets.symmetric(horizontal: 4),
                           minimumSize: const Size(0, 20),
                         ),
-                        child: const Text('Semua',
-                            style:
-                                TextStyle(fontSize: 8, fontWeight: FontWeight.w700)),
+                        child: const Text(
+                          'Semua',
+                          style: TextStyle(
+                            fontSize: 8,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                       ),
                   ],
                 ),
@@ -2300,32 +2511,40 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
     }).toList();
   }
 
-  Widget _amountRow(String label, int value,
-      {bool bold = false, Color? accent}) {
+  Widget _amountRow(
+    String label,
+    int value, {
+    bool bold = false,
+    Color? accent,
+  }) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(label,
-            style: TextStyle(
-              fontSize: bold ? 11 : 10,
-              fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
-              color: bold ? _ink : _muted,
-            )),
-        Text(_formatCurrency(value),
-            style: TextStyle(
-              fontSize: bold ? 13 : 10,
-              fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
-              color: bold ? (accent ?? _ink) : _ink,
-            )),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: bold ? 11 : 10,
+            fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
+            color: bold ? _ink : _muted,
+          ),
+        ),
+        Text(
+          _formatCurrency(value),
+          style: TextStyle(
+            fontSize: bold ? 13 : 10,
+            fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
+            color: bold ? (accent ?? _ink) : _ink,
+          ),
+        ),
       ],
     );
   }
 
   InputDecoration _inputDecoration({String? hint}) {
     OutlineInputBorder border(Color c, [double w = 1]) => OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
-          borderSide: BorderSide(color: c, width: w),
-        );
+      borderRadius: BorderRadius.circular(8),
+      borderSide: BorderSide(color: c, width: w),
+    );
     return InputDecoration(
       hintText: hint,
       hintStyle: const TextStyle(color: Color(0xFF9CA3AF)),
@@ -2389,15 +2608,20 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      const Text('Total Bill ',
-                          style: TextStyle(fontSize: 10, color: _muted)),
+                      const Text(
+                        'Total Bill ',
+                        style: TextStyle(fontSize: 10, color: _muted),
+                      ),
                       Flexible(
-                        child: Text(_formatCurrency(_billsTotal),
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w800,
-                                color: _ink)),
+                        child: Text(
+                          _formatCurrency(_billsTotal),
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            color: _ink,
+                          ),
+                        ),
                       ),
                     ],
                   ),
@@ -2417,19 +2641,21 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
                   Row(
                     children: [
                       Icon(
-                          ok
-                              ? Icons.check_circle_rounded
-                              : Icons.error_rounded,
-                          size: 12,
-                          color: statusColor),
+                        ok ? Icons.check_circle_rounded : Icons.error_rounded,
+                        size: 12,
+                        color: statusColor,
+                      ),
                       const SizedBox(width: 4),
                       Expanded(
-                        child: Text(message,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w600,
-                                color: statusColor)),
+                        child: Text(
+                          message,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w600,
+                            color: statusColor,
+                          ),
+                        ),
                       ),
                     ],
                   ),
@@ -2446,11 +2672,13 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
                   side: const BorderSide(color: _line),
                   padding: const EdgeInsets.symmetric(horizontal: 18),
                   shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8)),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
                 ),
-                child: const Text('Batal',
-                    style:
-                        TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                child: const Text(
+                  'Batal',
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                ),
               ),
             ),
             const SizedBox(width: 8),
@@ -2466,23 +2694,28 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
                     foregroundColor: Colors.white,
                     disabledBackgroundColor: const Color(0xFF6B7280),
                     shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8)),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
                   ),
                   child: _isSaving
                       ? const SizedBox(
                           width: 16,
                           height: 16,
                           child: CircularProgressIndicator(
-                              strokeWidth: 2, color: Colors.white),
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
                         )
                       : Text(
                           _hasExistingSplits && _isEditMode
-                              ? 'Update Split (${_bills.length} bills)' 
+                              ? 'Update Split (${_bills.length} bills)'
                               : 'Split (${_bills.length} bills)',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                              fontSize: 11, fontWeight: FontWeight.w700),
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                 ),
               ),
@@ -2493,7 +2726,6 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
     );
   }
 }
-
 
 /// Dialog untuk input cash amount ketika print bill tanpa payment modal
 class _CashAmountDialog extends StatefulWidget {
@@ -2514,7 +2746,7 @@ class _CashAmountDialogState extends State<_CashAmountDialog> {
     super.initState();
     _controller = TextEditingController();
     _focusNode = FocusNode();
-    
+
     // Auto-focus and show keyboard
     Future.delayed(const Duration(milliseconds: 100), () {
       _focusNode.requestFocus();
@@ -2535,7 +2767,8 @@ class _CashAmountDialogState extends State<_CashAmountDialog> {
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text('Total: Rp ${_formatCurrency(widget.billAmount.toInt())}',
+          Text(
+            'Total: Rp ${_formatCurrency(widget.billAmount.toInt())}',
             style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
           ),
           const SizedBox(height: 16),
@@ -2549,9 +2782,7 @@ class _CashAmountDialogState extends State<_CashAmountDialog> {
                 borderRadius: BorderRadius.circular(8),
               ),
             ),
-            inputFormatters: [
-              FilteringTextInputFormatter.digitsOnly,
-            ],
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
           ),
         ],
       ),

@@ -71,7 +71,13 @@ Future<void> showPaymentModal(
     double payable,
   )?
   onPay,
-  void Function(PaymentMethod method, double amount)? onPaymentSuccess,
+  void Function(
+    PaymentMethod method,
+    double amount,
+    double received,
+    double changeAmount,
+  )?
+  onPaymentSuccess,
   List<PaymentMethod> methods = kPaymentMethods,
   String? initialPromoCode,
 }) {
@@ -105,7 +111,13 @@ class PaymentModal extends StatefulWidget {
     double payable,
   )?
   onPay;
-  final void Function(PaymentMethod method, double amount)? onPaymentSuccess;
+  final void Function(
+    PaymentMethod method,
+    double amount,
+    double received,
+    double changeAmount,
+  )?
+  onPaymentSuccess;
   final List<PaymentMethod> methods;
   final String? initialPromoCode;
 
@@ -143,10 +155,13 @@ class _PaymentModalState extends State<PaymentModal> {
   // Gunakan data dari OrderDetail
   double get _subtotal => widget.orderDetail.baseAmount.toDouble();
   double get _discount =>
-      widget.orderDetail.discountAmount.toDouble() + _appliedPromoDiscount;
+      (widget.orderDetail.discountAmount.toDouble() + _appliedPromoDiscount);
   double get _adjustment => widget.orderDetail.adjustmentAmount.toDouble();
   double get _tax => widget.orderDetail.taxAmount.toDouble();
-  double get _total => _subtotal - _discount + _adjustment + _tax;
+
+  /// Total = grand_total dari API, jangan recalculate
+  /// Karena taxAmount sudah include SC + Tax
+  double get _total => widget.orderDetail.totalAmount.toDouble();
 
   // Extract voucher name from notes if exists
   String? get _voucherName {
@@ -1061,7 +1076,12 @@ class _PaymentModalState extends State<PaymentModal> {
                         );
 
                         // Only trigger success callback after onPay succeeds
-                        widget.onPaymentSuccess?.call(_method!, _payable);
+                        widget.onPaymentSuccess?.call(
+                          _method!,
+                          _payable,
+                          _received,
+                          _change,
+                        );
 
                         Navigator.of(context).pop();
                       } catch (e) {

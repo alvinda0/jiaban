@@ -214,12 +214,18 @@ class _OrdersPageState extends State<OrdersPage> {
             );
           }
         },
-        onPaymentSuccess: (method, amount) async {
+        onPaymentSuccess: (method, amount, received, changeAmount) async {
           debugPrint(
-            '✅ Payment success callback triggered - printing receipt to cashier',
+            '✅ Payment success - printing receipt. Received: $received, Change: $changeAmount',
           );
           try {
-            await _printPaymentReceipt(orderId, method, amount);
+            await _printPaymentReceipt(
+              orderId,
+              method,
+              amount,
+              received,
+              changeAmount,
+            );
           } catch (printErr) {
             debugPrint('⚠️ Print receipt failed: $printErr');
           }
@@ -240,6 +246,8 @@ class _OrdersPageState extends State<OrdersPage> {
     String orderId,
     PaymentMethod method,
     double amount,
+    double received,
+    double changeAmount,
   ) async {
     try {
       final printerRepo = PrinterRepository();
@@ -293,11 +301,22 @@ class _OrdersPageState extends State<OrdersPage> {
         // Get financial info
         subtotal = orderDetail.baseAmount.toDouble();
         discount = orderDetail.discountAmount.toDouble();
-        tax = orderDetail.taxAmount.toDouble();
 
-        // Calculate service charge
-        final afterDiscount = subtotal - discount;
-        serviceCharge = (afterDiscount * 0.05).toDouble(); // 5% default SC rate
+        // Get taxes and service charge dari API - breakdown individual items
+        tax = 0;
+        serviceCharge = 0;
+
+        // Loop through taxes to separate service charge and actual taxes
+        for (var taxItem in orderDetail.taxes) {
+          final nameLower = taxItem.name.toLowerCase();
+          if (nameLower.contains('service') ||
+              nameLower.contains('sc') ||
+              nameLower.contains('service charge')) {
+            serviceCharge += taxItem.amount.toDouble();
+          } else {
+            tax += taxItem.amount.toDouble();
+          }
+        }
 
         // Extract order info for receipt
         // Store in variables that can be used after this block
@@ -311,7 +330,8 @@ class _OrdersPageState extends State<OrdersPage> {
         final receiptText = ReceiptFormatter.formatPaymentReceipt(
           orderId: orderNumber,
           paymentTime: DateTime.now(),
-          totalAmount: amount,
+          totalAmount: orderDetail.totalAmount
+              .toDouble(), // grand_total (68,145)
           paymentMethod: method.label,
           storeName: storeName,
           storeAddress: storeAddress,
@@ -326,11 +346,13 @@ class _OrdersPageState extends State<OrdersPage> {
           discount: discount,
           serviceCharge: serviceCharge,
           tax: tax,
+          tenderedAmount: received,
+          changeAmount: changeAmount,
         );
 
-        // Convert to printer bytes
+        // Convert to printer bytes (with image support for logo)
         debugPrint('🖨️ Converting payment receipt to ESC/POS format...');
-        final data = _textToPrinterBytes(receiptText);
+        final data = await _textToPrinterBytesWithImage(receiptText);
 
         // Send to printer
         debugPrint(
@@ -1514,11 +1536,22 @@ class _OrdersPageState extends State<OrdersPage> {
       // Get financial info
       final subtotal = orderDetail.baseAmount.toDouble();
       final discount = orderDetail.discountAmount.toDouble();
-      final tax = orderDetail.taxAmount.toDouble();
 
-      // Calculate service charge (5% default)
-      final afterDiscount = subtotal - discount;
-      final serviceCharge = (afterDiscount * 0.05).toDouble();
+      // Get taxes and service charge dari API - breakdown individual items
+      double tax = 0;
+      double serviceCharge = 0;
+
+      // Loop through taxes to separate service charge and actual taxes
+      for (var taxItem in orderDetail.taxes) {
+        final nameLower = taxItem.name.toLowerCase();
+        if (nameLower.contains('service') ||
+            nameLower.contains('sc') ||
+            nameLower.contains('service charge')) {
+          serviceCharge += taxItem.amount.toDouble();
+        } else {
+          tax += taxItem.amount.toDouble();
+        }
+      }
 
       // Format receipt based on bill type
       String receiptText;
