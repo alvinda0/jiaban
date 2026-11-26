@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
+
 import 'dart:io';
 import 'dart:convert';
+
 import 'edit_order_page.dart';
 import 'create_order_page.dart';
 import '../../bloc/order/order_bloc.dart';
@@ -23,6 +25,8 @@ import '../../widgets/split_bill_dialog.dart';
 import '../../../data/repositories/printer_repository.dart';
 import '../../../core/services/checker_formatter.dart';
 import '../../../core/services/receipt_formatter.dart';
+import '../../../core/services/image_printer_service.dart';
+import '../../../core/services/network_printer_service.dart';
 import '../../../data/models/printer/printer_config.dart';
 import '../../../core/network/dio_client.dart';
 
@@ -161,7 +165,7 @@ class _OrdersPageState extends State<OrdersPage> {
           try {
             // Use promo code from payment modal if provided, otherwise extract from order notes
             String? voucherCode = promoCode;
-            
+
             // If no promo code from modal, check order notes
             if (voucherCode == null) {
               final notes = orderDetail.notes;
@@ -211,7 +215,9 @@ class _OrdersPageState extends State<OrdersPage> {
           }
         },
         onPaymentSuccess: (method, amount) async {
-          debugPrint('✅ Payment success callback triggered - printing receipt to cashier');
+          debugPrint(
+            '✅ Payment success callback triggered - printing receipt to cashier',
+          );
           try {
             await _printPaymentReceipt(orderId, method, amount);
           } catch (printErr) {
@@ -237,14 +243,14 @@ class _OrdersPageState extends State<OrdersPage> {
   ) async {
     try {
       final printerRepo = PrinterRepository();
-      
+
       // Get cashier printer
       final cashierPrinter = await printerRepo.getCashierPrinter();
       if (cashierPrinter == null || !cashierPrinter.isEnabled) {
         debugPrint('⚠️ Cashier printer tidak tersedia');
         return;
       }
-      
+
       // Get store details for receipt header
       String? storeAddress;
       String? storePhone;
@@ -260,39 +266,39 @@ class _OrdersPageState extends State<OrdersPage> {
       } catch (e) {
         debugPrint('⚠️ Could not fetch store details: $e');
       }
-      
+
       // Fetch order detail to get items and financial info
       double subtotal = 0;
       double discount = 0;
       double serviceCharge = 0;
       double tax = 0;
       List<CartItemData>? cartItems;
-      
+
       try {
         final orderRepo = context.read<OrderRepository>();
         final orderDetail = await orderRepo.getOrderDetailObject(orderId);
-        
+
         // Convert items to CartItemData
         cartItems = orderDetail.items.map((item) {
           return CartItemData(
             name: item.productName,
             quantity: item.quantity.toInt(),
             price: item.unitPrice.toDouble(),
-            variants: item.variants?.map((v) => {
-              'option_name': '${v.groupName}: ${v.optionName}'
-            }).toList(),
+            variants: item.variants
+                ?.map((v) => {'option_name': '${v.groupName}: ${v.optionName}'})
+                .toList(),
           );
         }).toList();
-        
+
         // Get financial info
         subtotal = orderDetail.baseAmount.toDouble();
         discount = orderDetail.discountAmount.toDouble();
         tax = orderDetail.taxAmount.toDouble();
-        
+
         // Calculate service charge
         final afterDiscount = subtotal - discount;
         serviceCharge = (afterDiscount * 0.05).toDouble(); // 5% default SC rate
-        
+
         // Extract order info for receipt
         // Store in variables that can be used after this block
         final orderNumber = orderDetail.orderNumber;
@@ -300,7 +306,7 @@ class _OrdersPageState extends State<OrdersPage> {
         final tableNumber = orderDetail.tableNumber;
         final customerName = orderDetail.customerName;
         final customerPhone = orderDetail.customerPhone;
-        
+
         // Format payment receipt using ReceiptFormatter with detailed items
         final receiptText = ReceiptFormatter.formatPaymentReceipt(
           orderId: orderNumber,
@@ -321,21 +327,26 @@ class _OrdersPageState extends State<OrdersPage> {
           serviceCharge: serviceCharge,
           tax: tax,
         );
-        
+
         // Convert to printer bytes
         debugPrint('🖨️ Converting payment receipt to ESC/POS format...');
         final data = _textToPrinterBytes(receiptText);
-        
+
         // Send to printer
-        debugPrint('🖨️ [PAYMENT RECEIPT] Sending to ${cashierPrinter.name}...');
+        debugPrint(
+          '🖨️ [PAYMENT RECEIPT] Sending to ${cashierPrinter.name}...',
+        );
         final success = await _sendToKitchenPrinter(cashierPrinter, data);
-        
+
         if (success) {
-          debugPrint('✅ [PAYMENT RECEIPT] Printed successfully to ${cashierPrinter.name}');
+          debugPrint(
+            '✅ [PAYMENT RECEIPT] Printed successfully to ${cashierPrinter.name}',
+          );
         } else {
-          debugPrint('❌ [PAYMENT RECEIPT] Failed to print to ${cashierPrinter.name}');
+          debugPrint(
+            '❌ [PAYMENT RECEIPT] Failed to print to ${cashierPrinter.name}',
+          );
         }
-        
       } catch (e) {
         debugPrint('⚠️ Could not fetch order details: $e');
       }
@@ -409,7 +420,9 @@ class _OrdersPageState extends State<OrdersPage> {
         if (bills != null && bills.isNotEmpty) {
           debugPrint('✅ Found ${bills.length} bills in order detail');
           existingSplits = bills.map((bill) {
-            debugPrint('📋 [SPLIT BILL] Processing bill: ${bill['label']} items=${(bill['items'] as List?)?.length ?? 0}');
+            debugPrint(
+              '📋 [SPLIT BILL] Processing bill: ${bill['label']} items=${(bill['items'] as List?)?.length ?? 0}',
+            );
             // Helper to parse amount (string with decimal to int)
             int parseAmount(dynamic value) {
               if (value == null) return 0;
@@ -474,11 +487,12 @@ class _OrdersPageState extends State<OrdersPage> {
               paymentMethod: bill['payment_method'], // Add payment method
               items:
                   (bill['items'] as List<dynamic>?)?.map((item) {
-                    debugPrint('📋 [SPLIT ITEM] Parsing item: ${item['order_item_id']} qty=${item['qty']}');
+                    debugPrint(
+                      '📋 [SPLIT ITEM] Parsing item: ${item['order_item_id']} qty=${item['qty']}',
+                    );
                     return SplitBillItem(
-                      orderDetailId:
-                          item['order_item_id'] ?? item['id'] ?? '',
-                      productName: item['product_name'],  // Parse product_name from bill items
+                      orderDetailId: item['order_item_id'] ?? item['id'] ?? '',
+                      productName: item['product_name'], // Parse product_name from bill items
                       quantity: parseAmount(item['qty']),
                       unitPrice: parseAmount(item['unit_price']),
                       totalPrice: parseAmount(item['amount']),
@@ -1014,9 +1028,8 @@ class _OrdersPageState extends State<OrdersPage> {
     } catch (e) {
       debugPrint('❌ Error in _showTransferTableDialog: $e');
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Gagal: ${e.toString()}')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Gagal: ${e.toString()}')));
       }
     }
   }
@@ -1071,9 +1084,8 @@ class _OrdersPageState extends State<OrdersPage> {
 
   Future<void> _markAsProcessing(String orderId) async {
     if (_isProcessingQueue) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Mohon tunggu...')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Mohon tunggu...')));
       return;
     }
 
@@ -1296,9 +1308,15 @@ class _OrdersPageState extends State<OrdersPage> {
           constraints: const BoxConstraints(maxWidth: 260, maxHeight: 240),
           child: AlertDialog(
             titlePadding: const EdgeInsets.all(12),
-            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 12,
+              vertical: 8,
+            ),
             actionsPadding: const EdgeInsets.all(8),
-            title: const Text('Pilih Tipe Bill', style: TextStyle(fontSize: 16)),
+            title: const Text(
+              'Pilih Tipe Bill',
+              style: TextStyle(fontSize: 16),
+            ),
             content: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -1313,7 +1331,10 @@ class _OrdersPageState extends State<OrdersPage> {
                         foregroundColor: Colors.white,
                         padding: EdgeInsets.zero,
                       ),
-                      child: const Text('Open Bill', style: TextStyle(fontSize: 13)),
+                      child: const Text(
+                        'Open Bill',
+                        style: TextStyle(fontSize: 13),
+                      ),
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -1327,7 +1348,10 @@ class _OrdersPageState extends State<OrdersPage> {
                         foregroundColor: Colors.white,
                         padding: EdgeInsets.zero,
                       ),
-                      child: const Text('Close Bill', style: TextStyle(fontSize: 13)),
+                      child: const Text(
+                        'Close Bill',
+                        style: TextStyle(fontSize: 13),
+                      ),
                     ),
                   ),
                 ],
@@ -1481,9 +1505,9 @@ class _OrdersPageState extends State<OrdersPage> {
           name: item.productName,
           quantity: item.quantity.toInt(),
           price: item.unitPrice.toDouble(),
-          variants: item.variants?.map((v) => {
-            'option_name': '${v.groupName}: ${v.optionName}'
-          }).toList(),
+          variants: item.variants
+              ?.map((v) => {'option_name': '${v.groupName}: ${v.optionName}'})
+              .toList(),
         );
       }).toList();
 
@@ -1491,7 +1515,7 @@ class _OrdersPageState extends State<OrdersPage> {
       final subtotal = orderDetail.baseAmount.toDouble();
       final discount = orderDetail.discountAmount.toDouble();
       final tax = orderDetail.taxAmount.toDouble();
-      
+
       // Calculate service charge (5% default)
       final afterDiscount = subtotal - discount;
       final serviceCharge = (afterDiscount * 0.05).toDouble();
@@ -1545,50 +1569,62 @@ class _OrdersPageState extends State<OrdersPage> {
 
         // Add payment section for CLOSE BILL
         // Add payment section for CLOSE BILL
-        debugPrint('💳 Payment methods count: ${orderDetail.paymentMethods.length}');
-        
+        debugPrint(
+          '💳 Payment methods count: ${orderDetail.paymentMethods.length}',
+        );
+
         if (orderDetail.paymentMethods.isNotEmpty) {
           final buffer = StringBuffer(receiptText);
           buffer.writeln('');
           buffer.writeln('==========================================');
           buffer.writeln('METODE PEMBAYARAN');
           buffer.writeln('==========================================');
-          
+
           // Format each payment method with alignment
           int totalPaid = 0;
           for (final payment in orderDetail.paymentMethods) {
-            final methodName = payment.method.isNotEmpty ? payment.method : 'Unknown';
+            final methodName = payment.method.isNotEmpty
+                ? payment.method
+                : 'Unknown';
             final amount = payment.amount;
             totalPaid += amount;
-            
+
             // Use ReceiptFormatter.formatCurrency for consistent formatting
-            final amountStr = ReceiptFormatter.formatCurrency(amount.toDouble());
-            
+            final amountStr = ReceiptFormatter.formatCurrency(
+              amount.toDouble(),
+            );
+
             // Left-right align: method name on left, Rp amount on right
             final leftPart = methodName;
             final rightPart = 'Rp $amountStr';
             final totalLen = leftPart.length + rightPart.length;
             final spaces = ' ' * (42 - totalLen).clamp(1, 42);
-            
+
             buffer.writeln('$leftPart$spaces$rightPart');
             debugPrint('   💰 $methodName: Rp $amountStr');
-            
+
             // If CASH payment, show tendered amount and change
-            if (methodName.toUpperCase().contains('CASH') || methodName.toUpperCase().contains('TUNAI')) {
-              if (payment.tenderedAmount != null && payment.tenderedAmount! > 0) {
-                final tenderedStr = ReceiptFormatter.formatCurrency(payment.tenderedAmount!.toDouble());
+            if (methodName.toUpperCase().contains('CASH') ||
+                methodName.toUpperCase().contains('TUNAI')) {
+              if (payment.tenderedAmount != null &&
+                  payment.tenderedAmount! > 0) {
+                final tenderedStr = ReceiptFormatter.formatCurrency(
+                  payment.tenderedAmount!.toDouble(),
+                );
                 buffer.writeln('  Uang Diterima    : Rp $tenderedStr');
                 debugPrint('      Uang diterima: Rp $tenderedStr');
               }
-              
+
               if (payment.changeAmount != null && payment.changeAmount! > 0) {
-                final changeStr = ReceiptFormatter.formatCurrency(payment.changeAmount!.toDouble());
+                final changeStr = ReceiptFormatter.formatCurrency(
+                  payment.changeAmount!.toDouble(),
+                );
                 buffer.writeln('  Uang Kembalian   : Rp $changeStr');
                 debugPrint('      Uang kembalian: Rp $changeStr');
               }
             }
           }
-          
+
           buffer.writeln('==========================================');
           buffer.writeln('');
           buffer.writeln('✅ PEMBAYARAN BERHASIL');
@@ -1598,7 +1634,7 @@ class _OrdersPageState extends State<OrdersPage> {
           buffer.writeln('');
           buffer.writeln('==========================================');
           buffer.writeln('');
-          
+
           receiptText = buffer.toString();
         } else {
           // No payment methods - order belum dibayar/ditutup
@@ -2234,9 +2270,7 @@ class _OrdersPageState extends State<OrdersPage> {
         debugPrint(
           '📋 [CHECKER ITEM] Processing: ${item['product_name']} (${item['category_name']})',
         );
-        debugPrint(
-          '📋 [CHECKER VARIANTS] Variants data: ${item['variants']}',
-        );
+        debugPrint('📋 [CHECKER VARIANTS] Variants data: ${item['variants']}');
         return {
           'category_name': item['category_name'] ?? 'Lainnya',
           'product_name': item['product_name'] ?? 'Unknown',
@@ -2245,8 +2279,10 @@ class _OrdersPageState extends State<OrdersPage> {
         };
       }).toList();
 
-      debugPrint('📋 [CHECKER FORMAT] Formatting checker summary...');
-      final checkerText = CheckerFormatter.formatCheckerSummary(
+      debugPrint(
+        '📋 [CHECKER FORMAT] Formatting checker summary with Mandarin support...',
+      );
+      final checkerText = CheckerFormatter.formatCheckerSummaryWithMandarin(
         orderNumber: orderData['order_number'] ?? orderId,
         tableNumber: orderData['table_number']?.toString() ?? 'N/A',
         items: itemList,
@@ -2257,15 +2293,42 @@ class _OrdersPageState extends State<OrdersPage> {
       );
       debugPrint('📋 [CHECKER TEXT PREVIEW]:\n$checkerText\n[END PREVIEW]');
 
-      // Send ke target printer (chacker atau cashier)
-      debugPrint('📋 [CHECKER BYTES] Converting to ESC/POS bytes...');
-      final data = _textToPrinterBytes(checkerText);
-      debugPrint('📋 [CHECKER BYTES] Total bytes: ${data.length}');
-
-      debugPrint(
-        '📋 [CHECKER SEND] Sending to printer ${targetPrinter.name}...',
+      // Convert checker text to image (support Mandarin)
+      debugPrint('📄 Converting checker to image...');
+      final imageData = await ImagePrinterService.convertCheckerToImage(
+        checkerText: checkerText,
+        paperWidthMm: double.parse(targetPrinter.paperWidth ?? '80'),
+        dpiScale: 1.5,
       );
-      final success = await _sendToKitchenPrinter(targetPrinter, data);
+
+      if (imageData == null) {
+        debugPrint(
+          '❌ Failed to convert checker to image, falling back to text print',
+        );
+        // Fallback ke text printing
+        final data = _textToPrinterBytes(checkerText);
+        final success = await _sendToKitchenPrinter(targetPrinter, data);
+        if (success) {
+          debugPrint(
+            '✅ [CHECKER SUCCESS] CHECKER printed ke ${targetPrinter.name} (text fallback)',
+          );
+        }
+        return;
+      }
+
+      debugPrint('✅ Checker converted to image (${imageData.length} bytes)');
+
+      // Send image to printer
+      debugPrint(
+        '📋 [CHECKER SEND] Sending image to printer ${targetPrinter.name}...',
+      );
+      final success = await NetworkPrinterService.sendImageToPrinter(
+        printerIp: targetPrinter.ip,
+        printerPort: int.parse(targetPrinter.port),
+        imageData: imageData,
+        cutPaper: true,
+        copies: 1,
+      );
 
       if (success) {
         debugPrint(
@@ -2378,18 +2441,21 @@ class _OrdersPageState extends State<OrdersPage> {
           );
 
           try {
-            // Format checker untuk item ini menggunakan CheckerFormatter
-            debugPrint('🍳 [KITCHEN FORMAT] Formatting item checker...');
-            final checkerReceipt = CheckerFormatter.formatItemChecker(
-              orderNumber: orderData['order_number'] ?? orderId,
-              tableNumber: orderData['table_number']?.toString() ?? 'N/A',
-              itemNumber: totalPrinted,
-              categoryName: categoryName,
-              productName: productName,
-              quantity: qty,
-              variants: item['variants'],
-              notes: notes,
+            // Format checker untuk item ini menggunakan CheckerFormatter dengan Mandarin
+            debugPrint(
+              '🍳 [KITCHEN FORMAT] Formatting item checker with Mandarin...',
             );
+            final checkerReceipt =
+                CheckerFormatter.formatItemCheckerWithMandarin(
+                  orderNumber: orderData['order_number'] ?? orderId,
+                  tableNumber: orderData['table_number']?.toString() ?? 'N/A',
+                  itemNumber: totalPrinted,
+                  categoryName: categoryName,
+                  productName: productName,
+                  quantity: qty,
+                  variants: item['variants'],
+                  notes: notes,
+                );
 
             debugPrint(
               '🍳 [KITCHEN FORMAT] Generated text length: ${checkerReceipt.length} chars',
@@ -2398,14 +2464,44 @@ class _OrdersPageState extends State<OrdersPage> {
               '🍳 [KITCHEN FORMAT PREVIEW]:\n$checkerReceipt\n[END PREVIEW]',
             );
 
-            debugPrint('🍳 [KITCHEN BYTES] Converting to ESC/POS bytes...');
-            final data = _textToPrinterBytes(checkerReceipt);
-            debugPrint('🍳 [KITCHEN BYTES] Total bytes: ${data.length}');
+            // Convert to image (support Mandarin)
+            debugPrint('📄 Converting kitchen item to image...');
+            final imageData = await ImagePrinterService.convertCheckerToImage(
+              checkerText: checkerReceipt,
+              paperWidthMm: double.parse(matchingPrinter.paperWidth ?? '80'),
+              dpiScale: 1.5,
+            );
+
+            if (imageData == null) {
+              debugPrint('❌ Failed to convert to image, falling back to text');
+              // Fallback ke text printing
+              final data = _textToPrinterBytes(checkerReceipt);
+              final success = await _sendToKitchenPrinter(
+                matchingPrinter,
+                data,
+              );
+              if (success) {
+                debugPrint(
+                  '✅ [KITCHEN SUCCESS] Item $totalPrinted printed (text fallback)',
+                );
+              }
+              continue;
+            }
 
             debugPrint(
-              '🍳 [KITCHEN SEND] Sending to printer: ${matchingPrinter.name} (${matchingPrinter.ip}:${matchingPrinter.port})',
+              '✅ Kitchen item converted to image (${imageData.length} bytes)',
             );
-            final success = await _sendToKitchenPrinter(matchingPrinter, data);
+
+            debugPrint(
+              '🍳 [KITCHEN SEND] Sending image to printer: ${matchingPrinter.name} (${matchingPrinter.ip}:${matchingPrinter.port})',
+            );
+            final success = await NetworkPrinterService.sendImageToPrinter(
+              printerIp: matchingPrinter.ip,
+              printerPort: int.parse(matchingPrinter.port),
+              imageData: imageData,
+              cutPaper: true,
+              copies: 1,
+            );
 
             if (success) {
               debugPrint(
@@ -2507,7 +2603,7 @@ class _OrdersPageState extends State<OrdersPage> {
     bool inImageBlock = false;
     String? logoUrl;
     List<String> textLines = [];
-    
+
     for (final line in lines) {
       if (line.contains('[IMAGE_START]')) {
         inImageBlock = true;
@@ -2523,18 +2619,20 @@ class _OrdersPageState extends State<OrdersPage> {
     // Process logo image if found
     if (logoUrl != null && logoUrl.isNotEmpty) {
       debugPrint('🖼️ Downloading logo from: $logoUrl');
-      
+
       // Center align before logo
       bytes.addAll([esc, 0x61, 0x01]); // ESC a 1 - Center alignment
-      
-      final imageBytes = await ReceiptFormatter.downloadAndConvertImageToEscPos(logoUrl);
+
+      final imageBytes = await ReceiptFormatter.downloadAndConvertImageToEscPos(
+        logoUrl,
+      );
       if (imageBytes.isNotEmpty) {
         bytes.addAll(imageBytes);
         // Add line feed after image
         bytes.add(0x0A);
         bytes.add(0x0A);
       }
-      
+
       // Back to left align
       bytes.addAll([esc, 0x61, 0x00]); // ESC a 0 - Left alignment
     }
@@ -2570,7 +2668,10 @@ class _OrdersPageState extends State<OrdersPage> {
 
     // Remove image markers from text (thermal printers can't handle remote images easily)
     String cleanText = text;
-    cleanText = cleanText.replaceAll(RegExp(r'\[IMAGE_START\].*?\[IMAGE_END\]', dotAll: true), '');
+    cleanText = cleanText.replaceAll(
+      RegExp(r'\[IMAGE_START\].*?\[IMAGE_END\]', dotAll: true),
+      '',
+    );
 
     // Add text content
     bytes.addAll(cleanText.codeUnits);

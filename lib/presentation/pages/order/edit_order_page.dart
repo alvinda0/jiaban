@@ -17,6 +17,8 @@ import '../../../data/repositories/order_repository.dart';
 import '../../../data/repositories/promotion_repository.dart';
 import '../../../data/repositories/printer_repository.dart';
 import '../../../core/services/checker_formatter.dart';
+import '../../../core/services/image_printer_service.dart';
+import '../../../core/services/network_printer_service.dart';
 import '../../../data/models/printer/printer_config.dart';
 import '../../bloc/product/product_bloc.dart';
 import '../../bloc/product/product_event.dart';
@@ -838,7 +840,7 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
                 }).toList()
                 as List<Map<String, dynamic>>;
 
-        final checkerText = CheckerFormatter.formatCheckerSummary(
+        final checkerText = CheckerFormatter.formatCheckerSummaryWithMandarin(
           orderNumber: _customerNameController.text.isEmpty
               ? 'NEW'
               : _customerNameController.text,
@@ -846,22 +848,52 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
               ? 'N/A'
               : _tableNumberController.text,
           items: itemList,
-          isAddedItems: true,
         );
 
         debugPrint(
-          '📋 [PRINT CHECKER $printCount/$selectedPrintCount] Formatting checker...',
+          '📋 [PRINT CHECKER $printCount/$selectedPrintCount] Formatting checker with Mandarin...',
         );
 
-        final data = _textToPrinterBytes(checkerText);
+        // Convert to image (support Mandarin)
         debugPrint(
-          '📋 [PRINT CHECKER $printCount/$selectedPrintCount] Converting to bytes: ${data.length} bytes',
+          '📄 [PRINT CHECKER $printCount/$selectedPrintCount] Converting to image...',
+        );
+        final imageData = await ImagePrinterService.convertCheckerToImage(
+          checkerText: checkerText,
+          paperWidthMm: double.parse(cashierPrinter.paperWidth ?? '80'),
+          dpiScale: 1.5,
+        );
+
+        if (imageData == null) {
+          debugPrint(
+            '❌ [PRINT CHECKER $printCount/$selectedPrintCount] Failed to convert to image, falling back to text',
+          );
+          // Fallback ke text
+          final data = _textToPrinterBytes(checkerText);
+          final success = await _sendToKitchenPrinter(cashierPrinter, data);
+          if (success) {
+            debugPrint(
+              '✅ [PRINT CHECKER $printCount/$selectedPrintCount] SUCCESS (text fallback)',
+            );
+            successCount++;
+          }
+          continue;
+        }
+
+        debugPrint(
+          '✅ [PRINT CHECKER $printCount/$selectedPrintCount] Converted to image (${imageData.length} bytes)',
         );
 
         debugPrint(
           '📋 [PRINT CHECKER $printCount/$selectedPrintCount] Sending to printer ${cashierPrinter.name}...',
         );
-        final success = await _sendToKitchenPrinter(cashierPrinter, data);
+        final success = await NetworkPrinterService.sendImageToPrinter(
+          printerIp: cashierPrinter.ip,
+          printerPort: int.parse(cashierPrinter.port),
+          imageData: imageData,
+          cutPaper: true,
+          copies: 1,
+        );
 
         if (success) {
           debugPrint(
@@ -1043,23 +1075,25 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
               }
             }
 
-            // Format checker untuk item ini menggunakan CheckerFormatter
-            debugPrint('🍳 [KITCHEN FORMAT] Formatting item checker...');
-            final checkerReceipt = CheckerFormatter.formatItemChecker(
-              orderNumber: _customerNameController.text.isEmpty
-                  ? 'NEW'
-                  : _customerNameController.text,
-              tableNumber: _tableNumberController.text.isEmpty
-                  ? 'N/A'
-                  : _tableNumberController.text,
-              itemNumber: totalPrinted,
-              categoryName: categoryName,
-              productName: productName,
-              quantity: qty,
-              variants: itemVariants ?? item.variantNames,
-              notes: notes.isNotEmpty ? notes : null,
-              isAddedItems: true, // Tandai sebagai tambah pesanan
+            // Format checker untuk item ini menggunakan CheckerFormatter dengan Mandarin
+            debugPrint(
+              '🍳 [KITCHEN FORMAT] Formatting item checker with Mandarin...',
             );
+            final checkerReceipt =
+                CheckerFormatter.formatItemCheckerWithMandarin(
+                  orderNumber: _customerNameController.text.isEmpty
+                      ? 'NEW'
+                      : _customerNameController.text,
+                  tableNumber: _tableNumberController.text.isEmpty
+                      ? 'N/A'
+                      : _tableNumberController.text,
+                  itemNumber: totalPrinted,
+                  categoryName: categoryName,
+                  productName: productName,
+                  quantity: qty,
+                  variants: itemVariants ?? item.variantNames,
+                  notes: notes.isNotEmpty ? notes : null,
+                );
 
             debugPrint(
               '🍳 [KITCHEN FORMAT] Generated text length: ${checkerReceipt.length} chars',
@@ -1068,14 +1102,44 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
               '🍳 [KITCHEN FORMAT PREVIEW]:\n$checkerReceipt\n[END PREVIEW]',
             );
 
-            debugPrint('🍳 [KITCHEN BYTES] Converting to ESC/POS bytes...');
-            final data = _textToPrinterBytes(checkerReceipt);
-            debugPrint('🍳 [KITCHEN BYTES] Total bytes: ${data.length}');
+            // Convert to image (support Mandarin)
+            debugPrint('📄 Converting kitchen item to image...');
+            final imageData = await ImagePrinterService.convertCheckerToImage(
+              checkerText: checkerReceipt,
+              paperWidthMm: double.parse(matchingPrinter.paperWidth ?? '80'),
+              dpiScale: 1.5,
+            );
+
+            if (imageData == null) {
+              debugPrint('❌ Failed to convert to image, falling back to text');
+              // Fallback ke text
+              final data = _textToPrinterBytes(checkerReceipt);
+              final success = await _sendToKitchenPrinter(
+                matchingPrinter,
+                data,
+              );
+              if (success) {
+                debugPrint(
+                  '✅ [KITCHEN SUCCESS] Item $totalPrinted printed (text fallback)',
+                );
+              }
+              continue;
+            }
 
             debugPrint(
-              '🍳 [KITCHEN SEND] Sending to printer: ${matchingPrinter.name} (${matchingPrinter.ip}:${matchingPrinter.port})',
+              '✅ Kitchen item converted to image (${imageData.length} bytes)',
             );
-            final success = await _sendToKitchenPrinter(matchingPrinter, data);
+
+            debugPrint(
+              '🍳 [KITCHEN SEND] Sending image to printer: ${matchingPrinter.name} (${matchingPrinter.ip}:${matchingPrinter.port})',
+            );
+            final success = await NetworkPrinterService.sendImageToPrinter(
+              printerIp: matchingPrinter.ip,
+              printerPort: int.parse(matchingPrinter.port),
+              imageData: imageData,
+              cutPaper: true,
+              copies: 1,
+            );
 
             if (success) {
               debugPrint(
