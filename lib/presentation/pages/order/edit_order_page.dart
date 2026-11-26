@@ -846,6 +846,8 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
               ? 'N/A'
               : _tableNumberController.text,
           items: itemList,
+          isAddedItems:
+              true, // This is from edit_order_page, so it's adding items
         );
 
         debugPrint(
@@ -1089,6 +1091,7 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
                   quantity: qty,
                   variants: itemVariants ?? item.variantNames,
                   notes: notes.isNotEmpty ? notes : null,
+                  isAddedItems: true, // This is from edit_order_page, so it's adding items
                 );
 
             debugPrint(

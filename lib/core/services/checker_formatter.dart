@@ -46,7 +46,10 @@ class CheckerFormatter {
     final dashLine = '=' * largeCharWidth; // 21 chars @ 24pt
     buffer.writeln(_padRight(dashLine, largeCharWidth));
     buffer.writeln('');
-    buffer.writeln(_padRight('Dapur $categoryName', largeCharWidth));
+    final headerLabel = isAddedItems ? 'ADD' : 'NEW';
+    buffer.writeln(
+      _padRight('Dapur $categoryName / $headerLabel', largeCharWidth),
+    );
     buffer.writeln('');
     buffer.writeln(_padRight(dashLine, largeCharWidth));
     buffer.writeln(textNormal);
@@ -244,7 +247,7 @@ class CheckerFormatter {
     _centerText(buffer, dashLineLarge, largeCharWidth);
     _centerText(
       buffer,
-      isAddedItems ? 'CHECKER - BARU' : 'CHECKER - DAPUR',
+      isAddedItems ? 'CHECKER - ADD' : 'CHECKER - NEW',
       largeCharWidth,
     );
     _centerText(buffer, dashLineLarge, largeCharWidth);
@@ -330,9 +333,9 @@ class CheckerFormatter {
     buffer.writeln(textLargeSize);
     buffer.writeln('==========================================');
     if (isAddedItems) {
-      buffer.writeln('   CHECKER - TAMBAH PESANAN');
+      buffer.writeln('      CHECKER - ADD');
     } else {
-      buffer.writeln('   CHECKER - PESANAN DAPUR');
+      buffer.writeln('      CHECKER - NEW');
     }
     buffer.writeln('==========================================');
     buffer.writeln(textNormal);
