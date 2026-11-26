@@ -1158,6 +1158,13 @@ class _CreateOrderPageState extends State<CreateOrderPage> {
 
         // Skip success dialog, just show snackbar and clear form
         _clearForm();
+
+        // Auto-refresh products after successful order creation
+        if (mounted) {
+          context.read<ProductBloc>().add(const LoadProducts());
+          debugPrint('🔄 Products refreshed after successful order creation');
+        }
+
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
