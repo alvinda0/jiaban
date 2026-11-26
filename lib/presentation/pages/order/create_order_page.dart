@@ -648,7 +648,20 @@ class _CreateOrderPageState extends State<CreateOrderPage> {
       debugPrint('📡 No cached validation, calling API for promo: $promoCode');
       final promotionRepository = context.read<PromotionRepository>();
 
-      final response = await promotionRepository.validatePromoCode(promoCode);
+      // Prepare cart data for validation
+      final cartData = {
+        'subtotal': _calculateTotalAmount().toInt(),
+        'items': _cart.values.map((item) {
+          return {'product_id': item.product.id, 'quantity': item.quantity};
+        }).toList(),
+      };
+
+      debugPrint('📋 Cart data for validation: $cartData');
+
+      final response = await promotionRepository.validatePromoCode(
+        promoCode,
+        cart: cartData,
+      );
 
       // Cache the validation result
       if (response.success && response.data != null) {
@@ -2449,6 +2462,77 @@ class _CreateOrderPageState extends State<CreateOrderPage> {
             ],
           );
         },
+      ),
+      bottomNavigationBar: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: Colors.grey.shade300)),
+          color: Colors.white,
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.1),
+              blurRadius: 4,
+              offset: const Offset(0, -2),
+            ),
+          ],
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: OutlinedButton(
+                onPressed: () {
+                  // Clear form
+                  _clearForm();
+                },
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  side: BorderSide(color: Colors.grey.shade400),
+                ),
+                child: const Text('BATAL'),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: ElevatedButton(
+                onPressed: _cart.isEmpty || _isCreatingOrder
+                    ? null
+                    : _createOrder,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: _isCreatingOrder ? Colors.grey : Colors.blue,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  disabledBackgroundColor: Colors.grey[400],
+                  disabledForegroundColor: Colors.white,
+                ),
+                child: _isCreatingOrder
+                    ? SizedBox(
+                        height: 20,
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: const [
+                            SizedBox(
+                              height: 20,
+                              width: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                valueColor: AlwaysStoppedAnimation<Color>(
+                                  Colors.white,
+                                ),
+                              ),
+                            ),
+                            SizedBox(width: 8),
+                            Text('MEMPROSES...'),
+                          ],
+                        ),
+                      )
+                    : const Text(
+                        'BUAT DAN BAYAR',
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+
 import '../../data/models/order/order_detail.dart';
 import '../../data/repositories/voucher_repository.dart';
 
@@ -38,8 +39,12 @@ class PaymentMethod {
 const kPaymentMethods = [
   PaymentMethod('cash', 'Cash', Icons.payments_outlined, isCash: true),
   PaymentMethod('qris', 'QRIS', Icons.qr_code_2),
-  PaymentMethod('complimentary', 'Complimentary (Gratis)', Icons.card_giftcard,
-      isFree: true),
+  PaymentMethod(
+    'complimentary',
+    'Complimentary (Gratis)',
+    Icons.card_giftcard,
+    isFree: true,
+  ),
   PaymentMethod('gofood', 'GoFood', Icons.delivery_dining),
   PaymentMethod('grabfood', 'GrabFood', Icons.delivery_dining),
   PaymentMethod('shopeefood', 'ShopeeFood', Icons.delivery_dining),
@@ -59,7 +64,13 @@ const kPaymentMethods = [
 Future<void> showPaymentModal(
   BuildContext context, {
   required OrderDetail orderDetail,
-  Future<void> Function(PaymentMethod method, double received, String? promoCode, double payable)? onPay,
+  Future<void> Function(
+    PaymentMethod method,
+    double received,
+    String? promoCode,
+    double payable,
+  )?
+  onPay,
   void Function(PaymentMethod method, double amount)? onPaymentSuccess,
   List<PaymentMethod> methods = kPaymentMethods,
   String? initialPromoCode,
@@ -87,7 +98,13 @@ Future<void> showPaymentModal(
 
 class PaymentModal extends StatefulWidget {
   final OrderDetail orderDetail;
-  final Future<void> Function(PaymentMethod method, double received, String? promoCode, double payable)? onPay;
+  final Future<void> Function(
+    PaymentMethod method,
+    double received,
+    String? promoCode,
+    double payable,
+  )?
+  onPay;
   final void Function(PaymentMethod method, double amount)? onPaymentSuccess;
   final List<PaymentMethod> methods;
   final String? initialPromoCode;
@@ -125,7 +142,8 @@ class _PaymentModalState extends State<PaymentModal> {
 
   // Gunakan data dari OrderDetail
   double get _subtotal => widget.orderDetail.baseAmount.toDouble();
-  double get _discount => widget.orderDetail.discountAmount.toDouble() + _appliedPromoDiscount;
+  double get _discount =>
+      widget.orderDetail.discountAmount.toDouble() + _appliedPromoDiscount;
   double get _adjustment => widget.orderDetail.adjustmentAmount.toDouble();
   double get _tax => widget.orderDetail.taxAmount.toDouble();
   double get _total => _subtotal - _discount + _adjustment + _tax;
@@ -157,8 +175,9 @@ class _PaymentModalState extends State<PaymentModal> {
   void initState() {
     super.initState();
     _method = widget.methods.isNotEmpty ? widget.methods.first : null;
-    _receivedCtrl =
-        TextEditingController(text: formatRp(100000, withPrefix: false));
+    _receivedCtrl = TextEditingController(
+      text: formatRp(100000, withPrefix: false),
+    );
     // Load available promo codes after widget is mounted
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadAvailablePromos();
@@ -183,25 +202,25 @@ class _PaymentModalState extends State<PaymentModal> {
 
     try {
       final voucherRepo = context.read<VoucherRepository>();
-      
+
       debugPrint('📝 Loading available vouchers...');
       final vouchers = await voucherRepo.getVouchers();
-      
+
       if (!mounted) return;
 
       debugPrint('📋 Loaded ${vouchers.length} vouchers');
-      
+
       setState(() {
         _availablePromos = vouchers;
       });
-      
+
       if (vouchers.isEmpty) {
         debugPrint('⚠️ No active vouchers available');
       }
     } catch (e) {
       debugPrint('❌ Error loading vouchers: $e');
       if (!mounted) return;
-      
+
       // Show error to user
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -210,7 +229,7 @@ class _PaymentModalState extends State<PaymentModal> {
           duration: const Duration(seconds: 3),
         ),
       );
-      
+
       setState(() {
         _availablePromos = [];
       });
@@ -235,34 +254,44 @@ class _PaymentModalState extends State<PaymentModal> {
       // Get promo code from selected voucher
       final promoCode = _selectedPromo.code;
       final promoName = _selectedPromo.name;
-      
+
       // For now, calculate discount directly from voucher data
       double discountAmount = 0;
-      
-      if (_selectedPromo.discountType == 'percentage' && _selectedPromo.discountValue != null) {
-        final calculated = (_subtotal.toDouble()) * (_selectedPromo.discountValue!.toDouble() / 100);
-        if (_selectedPromo.maxDiscount != null && _selectedPromo.maxDiscount! > 0) {
-          discountAmount = (calculated.clamp(0.0, _selectedPromo.maxDiscount!.toDouble()) as double);
+
+      if (_selectedPromo.discountType == 'percentage' &&
+          _selectedPromo.discountValue != null) {
+        final calculated =
+            (_subtotal.toDouble()) *
+            (_selectedPromo.discountValue!.toDouble() / 100);
+        if (_selectedPromo.maxDiscount != null &&
+            _selectedPromo.maxDiscount! > 0) {
+          discountAmount = (calculated.clamp(
+            0.0,
+            _selectedPromo.maxDiscount!.toDouble(),
+          ) as double);
         } else {
           discountAmount = calculated;
         }
       } else if (_selectedPromo.discountValue != null) {
         // Fixed discount
-        final maxDiscount = (_selectedPromo.maxDiscount ?? _selectedPromo.discountValue!).toDouble();
-        discountAmount = ((_selectedPromo.discountValue!.toDouble()).clamp(0.0, maxDiscount) as double);
+        final maxDiscount =
+            (_selectedPromo.maxDiscount ?? _selectedPromo.discountValue!)
+                .toDouble();
+        discountAmount = ((_selectedPromo.discountValue!.toDouble()).clamp(
+          0.0,
+          maxDiscount,
+        ) as double);
       }
-      
+
       setState(() {
         _appliedPromoCode = promoCode;
         _appliedPromoName = promoName;
         _appliedPromoDiscount = discountAmount;
       });
-      
+
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-            'Promo "$promoName" berhasil diterapkan!',
-          ),
+          content: Text('Promo "$promoName" berhasil diterapkan!'),
           backgroundColor: Colors.green,
         ),
       );
@@ -384,10 +413,12 @@ class _PaymentModalState extends State<PaymentModal> {
             ),
           // Display taxes
           if (widget.orderDetail.taxes.isNotEmpty)
-            ...widget.orderDetail.taxes.map((tax) => _billRow(
-                  '${tax.name} (${tax.rate.toStringAsFixed(1)}%)',
-                  formatRp(tax.amount),
-                ))
+            ...widget.orderDetail.taxes.map(
+              (tax) => _billRow(
+                '${tax.name} (${tax.rate.toStringAsFixed(1)}%)',
+                formatRp(tax.amount),
+              ),
+            )
           else if (_tax > 0)
             _billRow('Pajak', formatRp(_tax)),
           if (_isFree)
@@ -409,9 +440,11 @@ class _PaymentModalState extends State<PaymentModal> {
                 style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
               ),
               Text(
-                formatRp(_payable),
-                style:
-                    const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+                formatRp(_total),
+                style: const TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
             ],
           ),
@@ -420,8 +453,12 @@ class _PaymentModalState extends State<PaymentModal> {
     );
   }
 
-  Widget _billRow(String label, String value,
-      {Color? valueColor, String? badge}) {
+  Widget _billRow(
+    String label,
+    String value, {
+    Color? valueColor,
+    String? badge,
+  }) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
@@ -433,8 +470,10 @@ class _PaymentModalState extends State<PaymentModal> {
               if (badge != null) ...[
                 const SizedBox(width: 6),
                 Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 1,
+                  ),
                   decoration: BoxDecoration(
                     color: const Color(0xFFDBEAFE),
                     border: Border.all(color: const Color(0xFF93C5FD)),
@@ -477,8 +516,10 @@ class _PaymentModalState extends State<PaymentModal> {
         InputDecorator(
           decoration: InputDecoration(
             isDense: true,
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 12,
+              vertical: 4,
+            ),
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(8),
               borderSide: BorderSide(color: borderColor),
@@ -511,7 +552,9 @@ class _PaymentModalState extends State<PaymentModal> {
                               m.label,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                  fontSize: 13, color: Colors.black87),
+                                fontSize: 13,
+                                color: Colors.black87,
+                              ),
                             ),
                           ),
                         ],
@@ -587,8 +630,10 @@ class _PaymentModalState extends State<PaymentModal> {
                 InputDecorator(
                   decoration: InputDecoration(
                     isDense: true,
-                    contentPadding:
-                        const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 4,
+                    ),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(8),
                       borderSide: const BorderSide(color: Color(0xFFD1D5DB)),
@@ -614,8 +659,11 @@ class _PaymentModalState extends State<PaymentModal> {
                               value: promo,
                               child: Row(
                                 children: [
-                                  const Icon(Icons.local_offer,
-                                      size: 16, color: Color(0xFF16A34A)),
+                                  const Icon(
+                                    Icons.local_offer,
+                                    size: 16,
+                                    color: Color(0xFF16A34A),
+                                  ),
                                   const SizedBox(width: 8),
                                   Flexible(
                                     child: Column(
@@ -668,7 +716,8 @@ class _PaymentModalState extends State<PaymentModal> {
                     disabledBackgroundColor: const Color(0xFFBBF7D0),
                     elevation: 0,
                     shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(6)),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
                   ),
                   child: _isValidatingPromo
                       ? const SizedBox(
@@ -676,13 +725,18 @@ class _PaymentModalState extends State<PaymentModal> {
                           height: 16,
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
-                            valueColor:
-                                AlwaysStoppedAnimation<Color>(Colors.white),
+                            valueColor: AlwaysStoppedAnimation<Color>(
+                              Colors.white,
+                            ),
                           ),
                         )
-                      : const Text('Pakai',
+                      : const Text(
+                          'Pakai',
                           style: TextStyle(
-                              fontSize: 12, fontWeight: FontWeight.w600)),
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                 ),
               ),
             ],
@@ -716,7 +770,9 @@ class _PaymentModalState extends State<PaymentModal> {
                       const SizedBox(width: 8),
                       Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 6, vertical: 2),
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
                         decoration: BoxDecoration(
                           color: _greenDark,
                           borderRadius: BorderRadius.circular(3),
@@ -751,15 +807,20 @@ class _PaymentModalState extends State<PaymentModal> {
                     _selectedPromo = null;
                   }),
                   icon: const Icon(Icons.close, size: 14),
-                  label: const Text('Hapus Promo',
-                      style: TextStyle(fontSize: 10)),
+                  label: const Text(
+                    'Hapus Promo',
+                    style: TextStyle(fontSize: 10),
+                  ),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: _red,
                     side: const BorderSide(color: _red),
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 8, vertical: 6),
+                      horizontal: 8,
+                      vertical: 6,
+                    ),
                     shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(4)),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
                   ),
                 ),
               ],
@@ -781,8 +842,7 @@ class _PaymentModalState extends State<PaymentModal> {
               children: [
                 Row(
                   children: [
-                    const Icon(Icons.check, size: 14,
-                        color: Color(0xFF92400E)),
+                    const Icon(Icons.check, size: 14, color: Color(0xFF92400E)),
                     const SizedBox(width: 4),
                     const Text(
                       'Diskon kode booking',
@@ -796,7 +856,9 @@ class _PaymentModalState extends State<PaymentModal> {
                       const SizedBox(width: 8),
                       Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 6, vertical: 2),
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
                         decoration: BoxDecoration(
                           color: const Color(0xFF92400E),
                           borderRadius: BorderRadius.circular(3),
@@ -850,8 +912,10 @@ class _PaymentModalState extends State<PaymentModal> {
             isDense: true,
             prefixText: 'Rp  ',
             prefixStyle: const TextStyle(fontSize: 13, color: Colors.black87),
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 12,
+              vertical: 12,
+            ),
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(6),
               borderSide: const BorderSide(color: Color(0xFFD1D5DB)),
@@ -883,12 +947,18 @@ class _PaymentModalState extends State<PaymentModal> {
           Text(
             enough ? 'Kembali:' : 'Kurang:',
             style: TextStyle(
-                fontSize: 12, fontWeight: FontWeight.w500, color: color),
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: color,
+            ),
           ),
           Text(
             formatRp(_change.abs()),
             style: TextStyle(
-                fontSize: 15, fontWeight: FontWeight.w800, color: color),
+              fontSize: 15,
+              fontWeight: FontWeight.w800,
+              color: color,
+            ),
           ),
         ],
       ),
@@ -916,7 +986,8 @@ class _PaymentModalState extends State<PaymentModal> {
                       side: const BorderSide(color: Color(0xFFD1D5DB)),
                       padding: EdgeInsets.zero,
                       shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(4)),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
                     ),
                     child: Text(
                       formatRp(_quickAmounts[i]),
@@ -965,7 +1036,8 @@ class _PaymentModalState extends State<PaymentModal> {
                 backgroundColor: const Color(0xFFF3F4F6),
                 side: const BorderSide(color: Color(0xFFD1D5DB)),
                 shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8)),
+                  borderRadius: BorderRadius.circular(8),
+                ),
               ),
               child: const Text('Kembali', style: TextStyle(fontSize: 13)),
             ),
@@ -981,11 +1053,16 @@ class _PaymentModalState extends State<PaymentModal> {
                   ? () async {
                       try {
                         // Call onPay and WAIT for it to complete
-                        await widget.onPay?.call(_method!, _received, _appliedPromoCode, _payable);
-                        
+                        await widget.onPay?.call(
+                          _method!,
+                          _received,
+                          _appliedPromoCode,
+                          _payable,
+                        );
+
                         // Only trigger success callback after onPay succeeds
                         widget.onPaymentSuccess?.call(_method!, _payable);
-                        
+
                         Navigator.of(context).pop();
                       } catch (e) {
                         // Error is handled by the onPay handler
@@ -999,12 +1076,15 @@ class _PaymentModalState extends State<PaymentModal> {
                 disabledBackgroundColor: const Color(0xFFBBF7D0),
                 elevation: 0,
                 shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8)),
+                  borderRadius: BorderRadius.circular(8),
+                ),
               ),
               child: Text(
                 'Bayar ${formatRp(_payable)}',
-                style:
-                    const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
           ),
@@ -1018,7 +1098,9 @@ class _PaymentModalState extends State<PaymentModal> {
 class _ThousandsFormatter extends TextInputFormatter {
   @override
   TextEditingValue formatEditUpdate(
-      TextEditingValue oldValue, TextEditingValue newValue) {
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
     if (newValue.text.isEmpty) return newValue;
     final formatted = formatRp(int.parse(newValue.text), withPrefix: false);
     return TextEditingValue(

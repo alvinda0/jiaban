@@ -1,16 +1,17 @@
 class AppRoutes {
   static const String createOrder = '/buat-pesanan';
-  
+
   // Operasional
   static const String tables = '/operasional/meja';
   static const String orders = '/operasional/pesanan';
   static const String promos = '/operasional/promo';
-  
+  static const String salesReport = '/operasional/laporan-penjualan';
+
   // Produk & Inventori
   static const String products = '/produk-inventori/produk';
   static const String categories = '/produk-inventori/kategori';
   static const String stockProducts = '/produk-inventori/stock-products';
-  
+
   // Pengaturan
   static const String taxes = '/pengaturan/pajak';
   static const String printer = '/printer';
@@ -23,6 +24,7 @@ class AppRoutes {
       tables: 'Meja',
       orders: 'Pesanan',
       promos: 'Promo',
+      salesReport: 'Laporan Penjualan',
       // Produk & Inventori
       products: 'Produk',
       categories: 'Kategori',

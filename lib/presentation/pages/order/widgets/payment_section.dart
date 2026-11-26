@@ -181,6 +181,7 @@ class PaymentSection extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Header
           Padding(
             padding: const EdgeInsets.all(16),
             child: Consumer<LanguageProvider>(
@@ -198,10 +199,12 @@ class PaymentSection extends StatelessWidget {
               },
             ),
           ),
+          // Scrollable content - all form fields and payment summary
           Expanded(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               child: Column(
+                mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   // Search Table - use Autocomplete for search functionality
@@ -699,55 +702,6 @@ class PaymentSection extends StatelessWidget {
                       );
                     },
                   ),
-                  const SizedBox(height: 16),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () {},
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(vertical: 16),
-                          ),
-                          child: const Text('BATAL'),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: ElevatedButton(
-                          onPressed: cart.isEmpty || isCreatingOrder
-                              ? null
-                              : onCreateOrder,
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: isCreatingOrder
-                                ? Colors.grey
-                                : Colors.blue,
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(vertical: 16),
-                            disabledBackgroundColor: Colors.grey[400],
-                            disabledForegroundColor: Colors.white,
-                          ),
-                          child: isCreatingOrder
-                              ? Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: const [
-                                    SizedBox(
-                                      height: 20,
-                                      width: 20,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        color: Colors.white,
-                                      ),
-                                    ),
-                                    SizedBox(width: 12),
-                                    Text('MEMPROSES...'),
-                                  ],
-                                )
-                              : const Text('BUAT DAN BAYAR'),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 24),
                 ],
               ),
             ),

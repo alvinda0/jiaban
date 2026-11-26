@@ -983,22 +983,29 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
           '🍳 [KITCHEN MATCH] Matching item: $qty x $productName (Category: "$categoryName")',
         );
 
-        if (categoryName == 'Uncategorized' || categoryName.isEmpty) {
-          debugPrint(
-            '⚠️ [KITCHEN SKIP] Category is uncategorized/empty - skipping this item',
-          );
-          totalSkipped++;
-          continue;
-        }
-
         // Check apakah device punya printer untuk kategori ini
         PrinterConfig? matchingPrinter;
-        try {
-          matchingPrinter = availablePrinters.firstWhere(
-            (p) => p.categoryName?.toLowerCase() == categoryName.toLowerCase(),
+
+        if (categoryName == 'Uncategorized' || categoryName.isEmpty) {
+          debugPrint(
+            '⚠️ [KITCHEN SKIP] Category is uncategorized/empty - will print to all kitchen printers',
           );
-        } catch (e) {
-          matchingPrinter = null;
+          // For items without category, use the first available kitchen printer
+          if (availablePrinters.isNotEmpty) {
+            matchingPrinter = availablePrinters.first;
+            debugPrint(
+              '✅ [KITCHEN MATCH] Using default printer: ${matchingPrinter.name}',
+            );
+          }
+        } else {
+          try {
+            matchingPrinter = availablePrinters.firstWhere(
+              (p) =>
+                  p.categoryName?.toLowerCase() == categoryName.toLowerCase(),
+            );
+          } catch (e) {
+            matchingPrinter = null;
+          }
         }
 
         if (matchingPrinter != null) {
@@ -4089,8 +4096,30 @@ class _CategoryProductsEditPageState extends State<CategoryProductsEditPage>
     final Map<String, String?> selectedVariants = {};
     int quantity = 1; // Add quantity state
 
-    // Initialize with default selections
-    for (var group in product.variants) {
+    // Filter out duplicate variant groups (keep only first occurrence)
+    final uniqueVariants = product.variants.fold<List<VariantGroup>>([], (
+      uniqueGroups,
+      group,
+    ) {
+      // Check if this group already exists (by name and options)
+      final isDuplicate = uniqueGroups.any((g) {
+        if (g.name != group.name) return false;
+        // Also check if options are identical
+        if (g.options.length != group.options.length) return false;
+        // Compare option names
+        return g.options
+            .map((o) => o.name)
+            .toSet()
+            .containsAll(group.options.map((o) => o.name));
+      });
+      if (!isDuplicate) {
+        uniqueGroups.add(group);
+      }
+      return uniqueGroups;
+    });
+
+    // Initialize with default selections (using unique variants only)
+    for (var group in uniqueVariants) {
       // Find default option
       final defaultOption = group.options.firstWhere(
         (o) => o.isDefault,
@@ -4103,9 +4132,21 @@ class _CategoryProductsEditPageState extends State<CategoryProductsEditPage>
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) {
-          // Calculate total price with variant adjustments
+          // Filter out duplicate variant groups (keep only first occurrence)
+          final uniqueVariants = product.variants.fold<List<VariantGroup>>([], (
+            uniqueGroups,
+            group,
+          ) {
+            final isDuplicate = uniqueGroups.any((g) => g.name == group.name);
+            if (!isDuplicate) {
+              uniqueGroups.add(group);
+            }
+            return uniqueGroups;
+          });
+
+          // Calculate total price with variant adjustments (using unique variants only)
           num totalPrice = product.basePrice;
-          for (var group in product.variants) {
+          for (var group in uniqueVariants) {
             final selectedOptionId = selectedVariants[group.id];
             if (selectedOptionId != null) {
               final option = group.options.firstWhere(
@@ -4155,93 +4196,151 @@ class _CategoryProductsEditPageState extends State<CategoryProductsEditPage>
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          ...product.variants.map((group) {
-                            return Padding(
-                              padding: const EdgeInsets.only(bottom: 16),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    group.name.toUpperCase(),
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.bold,
-                                      color: Colors.grey,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  ...group.options.map((option) {
-                                    final isSelected =
-                                        selectedVariants[group.id] == option.id;
+                          // Filter out duplicate variant groups (keep only first occurrence)
+                          ...product.variants
+                              .fold<List<VariantGroup>>([], (
+                                uniqueGroups,
+                                group,
+                              ) {
+                                // Check if this group already exists (by name and options)
+                                final isDuplicate = uniqueGroups.any((g) {
+                                  if (g.name != group.name) return false;
+                                  // Also check if options are identical
+                                  if (g.options.length != group.options.length)
+                                    return false;
+                                  // Compare option names
+                                  return g.options
+                                      .map((o) => o.name)
+                                      .toSet()
+                                      .containsAll(
+                                        group.options.map((o) => o.name),
+                                      );
+                                });
+                                if (!isDuplicate) {
+                                  uniqueGroups.add(group);
+                                }
+                                return uniqueGroups;
+                              })
+                              .map((group) {
+                                return Padding(
+                                  padding: const EdgeInsets.only(bottom: 16),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        group.name.toUpperCase(),
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.bold,
+                                          color: Colors.grey,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      ...group.options
+                                          .fold<List<VariantOption>>([], (
+                                            uniqueOptions,
+                                            option,
+                                          ) {
+                                            // Check if this option ID already exists
+                                            final isDuplicate = uniqueOptions
+                                                .any((o) => o.id == option.id);
+                                            if (!isDuplicate) {
+                                              uniqueOptions.add(option);
+                                            }
+                                            return uniqueOptions;
+                                          })
+                                          .map((option) {
+                                            final isSelected =
+                                                selectedVariants[group.id] ==
+                                                option.id;
 
-                                    return Padding(
-                                      padding: const EdgeInsets.only(bottom: 8),
-                                      child: InkWell(
-                                        onTap: option.isActive
-                                            ? () {
-                                                setDialogState(() {
-                                                  selectedVariants[group.id] =
-                                                      option.id;
-                                                });
-                                              }
-                                            : null,
-                                        borderRadius: BorderRadius.circular(8),
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 16,
-                                            vertical: 12,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: isSelected
-                                                ? Colors.red.shade50
-                                                : Colors.grey.shade100,
-                                            borderRadius: BorderRadius.circular(
-                                              8,
-                                            ),
-                                            border: Border.all(
-                                              color: isSelected
-                                                  ? Colors.red
-                                                  : Colors.transparent,
-                                              width: 2,
-                                            ),
-                                          ),
-                                          child: Row(
-                                            children: [
-                                              Expanded(
-                                                child: Text(
-                                                  option.name,
-                                                  style: TextStyle(
-                                                    fontSize: 14,
-                                                    color: option.isActive
-                                                        ? Colors.black
-                                                        : Colors.grey,
-                                                    fontWeight: isSelected
-                                                        ? FontWeight.w600
-                                                        : FontWeight.normal,
+                                            return Padding(
+                                              padding: const EdgeInsets.only(
+                                                bottom: 8,
+                                              ),
+                                              child: InkWell(
+                                                onTap: option.isActive
+                                                    ? () {
+                                                        setDialogState(() {
+                                                          selectedVariants[group
+                                                                  .id] =
+                                                              option.id;
+                                                        });
+                                                      }
+                                                    : null,
+                                                borderRadius:
+                                                    BorderRadius.circular(8),
+                                                child: Container(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 16,
+                                                        vertical: 12,
+                                                      ),
+                                                  decoration: BoxDecoration(
+                                                    color: isSelected
+                                                        ? Colors.red.shade50
+                                                        : Colors.grey.shade100,
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          8,
+                                                        ),
+                                                    border: Border.all(
+                                                      color: isSelected
+                                                          ? Colors.red
+                                                          : Colors.transparent,
+                                                      width: 2,
+                                                    ),
+                                                  ),
+                                                  child: Row(
+                                                    children: [
+                                                      Expanded(
+                                                        child: Text(
+                                                          option.name,
+                                                          style: TextStyle(
+                                                            fontSize: 14,
+                                                            color:
+                                                                option.isActive
+                                                                ? Colors.black
+                                                                : Colors.grey,
+                                                            fontWeight:
+                                                                isSelected
+                                                                ? FontWeight
+                                                                      .w600
+                                                                : FontWeight
+                                                                      .normal,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                      if (option
+                                                              .priceAdjustment !=
+                                                          0)
+                                                        Text(
+                                                          '+${widget.currencyFormat.format(option.priceAdjustment)}',
+                                                          style: TextStyle(
+                                                            fontSize: 12,
+                                                            color: Colors
+                                                                .grey[600],
+                                                            fontWeight:
+                                                                isSelected
+                                                                ? FontWeight
+                                                                      .w600
+                                                                : FontWeight
+                                                                      .normal,
+                                                          ),
+                                                        ),
+                                                    ],
                                                   ),
                                                 ),
                                               ),
-                                              if (option.priceAdjustment != 0)
-                                                Text(
-                                                  '+${widget.currencyFormat.format(option.priceAdjustment)}',
-                                                  style: TextStyle(
-                                                    fontSize: 12,
-                                                    color: Colors.grey[600],
-                                                    fontWeight: isSelected
-                                                        ? FontWeight.w600
-                                                        : FontWeight.normal,
-                                                  ),
-                                                ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                    );
-                                  }).toList(),
-                                ],
-                              ),
-                            );
-                          }).toList(),
+                                            );
+                                          })
+                                          .toList(),
+                                    ],
+                                  ),
+                                );
+                              })
+                              .toList(),
                           // Quantity selector
                           const SizedBox(height: 8),
                           const Text(

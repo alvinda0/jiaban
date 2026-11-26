@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import 'dart:convert';
 import 'dart:io';
+
 import '../../bloc/category/category_bloc.dart';
 import '../../bloc/category/category_event.dart';
 import '../../bloc/category/category_state.dart';
@@ -21,23 +23,23 @@ class _PrinterPageState extends State<PrinterPage> {
   final _printerNameController = TextEditingController();
   final _manualIpController = TextEditingController();
   final _manualPortController = TextEditingController(text: '9100');
-  
+
   bool _isScanning = false;
   List<Map<String, dynamic>> _savedPrinters = [];
   List<CategoryModel> _categories = [];
   List<Map<String, String>> _discoveredPrinters = [];
-  
+
   String _printerType = 'cashier';
   String? _selectedCategoryId;
   String _inputMode = 'scan'; // 'scan' or 'manual'
-  
+
   @override
   void initState() {
     super.initState();
     _loadPrinters();
     _loadCategories();
   }
-  
+
   @override
   void dispose() {
     _paperWidthController.dispose();
@@ -46,16 +48,16 @@ class _PrinterPageState extends State<PrinterPage> {
     _manualPortController.dispose();
     super.dispose();
   }
-  
+
   void _loadCategories() {
     context.read<CategoryBloc>().add(LoadCategories());
   }
-  
+
   Future<void> _loadPrinters() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final printersJson = prefs.getString('printers');
-      
+
       if (printersJson != null) {
         final List<dynamic> decoded = json.decode(printersJson);
         setState(() {
@@ -66,7 +68,7 @@ class _PrinterPageState extends State<PrinterPage> {
       debugPrint('Error loading printers: $e');
     }
   }
-  
+
   Future<void> _savePrintersToStorage() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -77,12 +79,13 @@ class _PrinterPageState extends State<PrinterPage> {
     }
   }
 
-  Future<void> _scanPrinters({Function(bool)? onStateChange}) async {
-    onStateChange?.call(true);
+  Future<void> _scanPrinters() async {
+    setState(() => _isScanning = true);
+    if (!mounted) return;
 
     try {
       final String networkPrefix = await _getNetworkPrefix();
-      
+
       if (networkPrefix.isEmpty) {
         throw Exception('Tidak bisa mendapatkan IP lokal device');
       }
@@ -92,15 +95,19 @@ class _PrinterPageState extends State<PrinterPage> {
 
       final List<Map<String, String>> foundPrinters = [];
       final List<String> ipList = [];
-      
+
       for (int i = 1; i <= 254; i++) {
         ipList.add('$networkPrefix$i');
       }
 
       for (int i = 0; i < ipList.length; i += concurrentLimit) {
+        if (!mounted) return;
+
         final batch = ipList.sublist(
           i,
-          i + concurrentLimit > ipList.length ? ipList.length : i + concurrentLimit,
+          i + concurrentLimit > ipList.length
+              ? ipList.length
+              : i + concurrentLimit,
         );
 
         final futures = batch.map((ip) => _checkPrinterAtIP(ip, printerPort));
@@ -114,7 +121,7 @@ class _PrinterPageState extends State<PrinterPage> {
 
         if (mounted) {
           _discoveredPrinters = foundPrinters;
-          onStateChange?.call(_isScanning); // Trigger update without setState
+          // Don't call onStateChange here - will cause setState on disposed dialog
         }
       }
 
@@ -145,14 +152,17 @@ class _PrinterPageState extends State<PrinterPage> {
         );
       }
     } finally {
-      onStateChange?.call(false);
+      // Don't call onStateChange in finally - it will setState on disposed dialog
+      if (mounted) {
+        setState(() => _isScanning = false);
+      }
     }
   }
 
   Future<String> _getNetworkPrefix() async {
     try {
       final interfaces = await NetworkInterface.list();
-      
+
       for (var interface in interfaces) {
         for (var addr in interface.addresses) {
           if (addr.type == InternetAddressType.IPv4 && !addr.isLoopback) {
@@ -163,7 +173,7 @@ class _PrinterPageState extends State<PrinterPage> {
           }
         }
       }
-      
+
       return '192.168.1.';
     } catch (e) {
       debugPrint('Error getting network prefix: $e');
@@ -178,19 +188,15 @@ class _PrinterPageState extends State<PrinterPage> {
         port,
         timeout: const Duration(milliseconds: 800),
       );
-      
+
       await socket.close();
-      
-      return {
-        'ip': ip,
-        'port': port.toString(),
-        'name': 'Printer di $ip',
-      };
+
+      return {'ip': ip, 'port': port.toString(), 'name': 'Printer di $ip'};
     } catch (e) {
       return null;
     }
   }
-  
+
   Future<void> _testPrint(String ip, String port) async {
     // Validasi input
     if (ip.isEmpty) {
@@ -227,21 +233,15 @@ class _PrinterPageState extends State<PrinterPage> {
         parsedPort = 9100;
       }
 
-      final List<int> portsToTry = [
-        parsedPort,
-        9100,
-        515,
-        631,
-        5353,
-      ];
+      final List<int> portsToTry = [parsedPort, 9100, 515, 631, 5353];
 
       bool printed = false;
       String lastError = '';
-      
+
       for (final tryPort in portsToTry) {
         try {
           debugPrint('Trying to connect to $ip:$tryPort');
-          
+
           final socket = await Socket.connect(
             ip,
             tryPort,
@@ -251,17 +251,17 @@ class _PrinterPageState extends State<PrinterPage> {
           final List<int> escPos = [];
           escPos.addAll([0x1B, 0x40]); // ESC @
           escPos.addAll([0x1B, 0x61, 0x01]); // ESC a 1
-          
+
           final text = 'TEST PRINT\n${DateTime.now()}\n\n';
           escPos.addAll(text.codeUnits);
-          
+
           escPos.addAll([0x0A, 0x0A, 0x0A]);
           escPos.addAll([0x1D, 0x56, 0x00]); // GS V 0
 
           socket.add(escPos);
           await socket.flush();
           await socket.close();
-          
+
           debugPrint('Successfully connected and sent to $ip:$tryPort');
           printed = true;
           break;
@@ -283,7 +283,9 @@ class _PrinterPageState extends State<PrinterPage> {
         } else {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('Printer tidak respond. Pastikan printer ON dan IP benar. Error: $lastError'),
+              content: Text(
+                'Printer tidak respond. Pastikan printer ON dan IP benar. Error: $lastError',
+              ),
               backgroundColor: Colors.red,
             ),
           );
@@ -300,10 +302,12 @@ class _PrinterPageState extends State<PrinterPage> {
       }
     }
   }
-  
+
   void _selectAndSavePrinter(Map<String, String> printer) {
     if (_printerType == 'cashier') {
-      final hasCashierPrinter = _savedPrinters.any((p) => p['type'] == 'cashier');
+      final hasCashierPrinter = _savedPrinters.any(
+        (p) => p['type'] == 'cashier',
+      );
       if (hasCashierPrinter) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -316,7 +320,9 @@ class _PrinterPageState extends State<PrinterPage> {
     }
 
     if (_printerType == 'chacker') {
-      final hasChackerPrinter = _savedPrinters.any((p) => p['type'] == 'chacker');
+      final hasChackerPrinter = _savedPrinters.any(
+        (p) => p['type'] == 'chacker',
+      );
       if (hasChackerPrinter) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -360,7 +366,9 @@ class _PrinterPageState extends State<PrinterPage> {
     setState(() {
       _savedPrinters.add({
         'id': DateTime.now().millisecondsSinceEpoch.toString(),
-        'name': _printerNameController.text.isNotEmpty ? _printerNameController.text : printer['name'],
+        'name': _printerNameController.text.isNotEmpty
+            ? _printerNameController.text
+            : printer['name'],
         'ip': printer['ip'],
         'port': printer['port'],
         'paperWidth': _paperWidthController.text,
@@ -369,7 +377,7 @@ class _PrinterPageState extends State<PrinterPage> {
         'categoryName': categoryName,
         'isEnabled': true,
       });
-      
+
       _discoveredPrinters.clear();
       _paperWidthController.text = '80';
       _printerType = 'cashier';
@@ -386,7 +394,7 @@ class _PrinterPageState extends State<PrinterPage> {
       ),
     );
   }
-  
+
   void _deletePrinter(String id) {
     showDialog(
       context: context,
@@ -423,7 +431,7 @@ class _PrinterPageState extends State<PrinterPage> {
     _manualIpController.clear();
     _manualPortController.text = '9100';
     _inputMode = 'scan';
-    
+
     showDialog(
       context: context,
       builder: (context) => Dialog(
@@ -440,7 +448,10 @@ class _PrinterPageState extends State<PrinterPage> {
                   children: [
                     const Text(
                       'Tambah Printer',
-                      style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                     IconButton(
                       icon: const Icon(Icons.close),
@@ -449,7 +460,7 @@ class _PrinterPageState extends State<PrinterPage> {
                   ],
                 ),
               ),
-              
+
               // Content (scrollable)
               Expanded(
                 child: SingleChildScrollView(
@@ -458,13 +469,31 @@ class _PrinterPageState extends State<PrinterPage> {
                     builder: (context, setDialogState) => Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('Tipe Printer', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                        const Text(
+                          'Tipe Printer',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
                         const SizedBox(height: 8),
                         SegmentedButton<String>(
                           segments: const [
-                            ButtonSegment(value: 'cashier', label: Text('Kasir'), icon: Icon(Icons.point_of_sale)),
-                            ButtonSegment(value: 'chacker', label: Text('Chacker'), icon: Icon(Icons.checklist)),
-                            ButtonSegment(value: 'kitchen', label: Text('Kitchen'), icon: Icon(Icons.restaurant)),
+                            ButtonSegment(
+                              value: 'cashier',
+                              label: Text('Kasir'),
+                              icon: Icon(Icons.point_of_sale),
+                            ),
+                            ButtonSegment(
+                              value: 'chacker',
+                              label: Text('Chacker'),
+                              icon: Icon(Icons.checklist),
+                            ),
+                            ButtonSegment(
+                              value: 'kitchen',
+                              label: Text('Kitchen'),
+                              icon: Icon(Icons.restaurant),
+                            ),
                           ],
                           selected: {_printerType},
                           onSelectionChanged: (v) {
@@ -474,26 +503,44 @@ class _PrinterPageState extends State<PrinterPage> {
                           },
                         ),
                         const SizedBox(height: 16),
-                        
+
                         if (_printerType == 'kitchen') ...[
                           BlocBuilder<CategoryBloc, CategoryState>(
                             builder: (context, state) {
                               if (state is CategoryLoaded) {
                                 _categories = state.categories;
                                 // Filter hanya top-level categories (tanpa parent/sub-kategori)
-                                final topLevelCategories = state.categories.where((c) => c.parentId == null || c.parentId == '').toList();
-                                
+                                final topLevelCategories = state.categories
+                                    .where(
+                                      (c) =>
+                                          c.parentId == null ||
+                                          c.parentId == '',
+                                    )
+                                    .toList();
+
                                 return DropdownButtonFormField<String>(
                                   value: _selectedCategoryId,
-                                  decoration: const InputDecoration(labelText: 'Kategori', border: OutlineInputBorder()),
-                                  items: topLevelCategories.map((c) => DropdownMenuItem(value: c.id, child: Text(c.name))).toList(),
+                                  decoration: const InputDecoration(
+                                    labelText: 'Kategori',
+                                    border: OutlineInputBorder(),
+                                  ),
+                                  items: topLevelCategories
+                                      .map(
+                                        (c) => DropdownMenuItem(
+                                          value: c.id,
+                                          child: Text(c.name),
+                                        ),
+                                      )
+                                      .toList(),
                                   onChanged: (v) {
                                     setDialogState(() {
                                       _selectedCategoryId = v;
                                       // Auto-generate printer name: "Printer Kitchen {CategoryName}"
                                       if (v != null) {
-                                        final category = topLevelCategories.firstWhere((c) => c.id == v);
-                                        _printerNameController.text = 'Printer Kitchen ${category.name}';
+                                        final category = topLevelCategories
+                                            .firstWhere((c) => c.id == v);
+                                        _printerNameController.text =
+                                            'Printer Kitchen ${category.name}';
                                       }
                                     });
                                   },
@@ -510,18 +557,36 @@ class _PrinterPageState extends State<PrinterPage> {
                               decoration: BoxDecoration(
                                 color: Colors.green.shade50,
                                 borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: Colors.green.shade200),
+                                border: Border.all(
+                                  color: Colors.green.shade200,
+                                ),
                               ),
                               child: Row(
                                 children: [
-                                  Icon(Icons.check_circle, color: Colors.green.shade600),
+                                  Icon(
+                                    Icons.check_circle,
+                                    color: Colors.green.shade600,
+                                  ),
                                   const SizedBox(width: 12),
                                   Expanded(
                                     child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
                                       children: [
-                                        const Text('Nama Printer:', style: TextStyle(fontSize: 12, color: Colors.grey)),
-                                        Text(_printerNameController.text, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+                                        const Text(
+                                          'Nama Printer:',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: Colors.grey,
+                                          ),
+                                        ),
+                                        Text(
+                                          _printerNameController.text,
+                                          style: const TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
                                       ],
                                     ),
                                   ),
@@ -530,22 +595,41 @@ class _PrinterPageState extends State<PrinterPage> {
                             ),
                           const SizedBox(height: 16),
                         ],
-                        
+
                         TextFormField(
                           controller: _paperWidthController,
-                          decoration: const InputDecoration(labelText: 'Lebar Kertas (mm)', border: OutlineInputBorder()),
+                          decoration: const InputDecoration(
+                            labelText: 'Lebar Kertas (mm)',
+                            border: OutlineInputBorder(),
+                          ),
                           keyboardType: TextInputType.number,
-                          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                          ],
                         ),
                         const SizedBox(height: 24),
-                        
+
                         // Input Mode Toggle
-                        const Text('Cara Input', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                        const Text(
+                          'Cara Input',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
                         const SizedBox(height: 8),
                         SegmentedButton<String>(
                           segments: const [
-                            ButtonSegment(value: 'scan', label: Text('Scan Otomatis'), icon: Icon(Icons.search)),
-                            ButtonSegment(value: 'manual', label: Text('Input Manual'), icon: Icon(Icons.edit)),
+                            ButtonSegment(
+                              value: 'scan',
+                              label: Text('Scan Otomatis'),
+                              icon: Icon(Icons.search),
+                            ),
+                            ButtonSegment(
+                              value: 'manual',
+                              label: Text('Input Manual'),
+                              icon: Icon(Icons.edit),
+                            ),
                           ],
                           selected: {_inputMode},
                           onSelectionChanged: (v) {
@@ -555,56 +639,156 @@ class _PrinterPageState extends State<PrinterPage> {
                           },
                         ),
                         const SizedBox(height: 24),
-                        
+
                         // Scan Mode
                         if (_inputMode == 'scan') ...[
                           SizedBox(
                             width: double.infinity,
                             child: ElevatedButton.icon(
-                              onPressed: _isScanning ? null : () async {
-                                setDialogState(() {
-                                  _discoveredPrinters.clear();
-                                });
-                                await _scanPrinters(onStateChange: (isScanning) {
-                                  setDialogState(() {
-                                    _isScanning = isScanning;
-                                  });
-                                });
-                              },
-                              icon: _isScanning ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, valueColor: AlwaysStoppedAnimation(Colors.white))) : const Icon(Icons.search),
-                              label: Text(_isScanning ? 'Scanning...' : 'Scan Printer LAN'),
+                              onPressed: _isScanning
+                                  ? null
+                                  : () async {
+                                      setDialogState(() {
+                                        _discoveredPrinters.clear();
+                                      });
+                                      await _scanPrinters();
+                                      // After scan completes, rebuild dialog to show results
+                                      if (mounted &&
+                                          Navigator.of(context).canPop()) {
+                                        setDialogState(() {});
+                                      }
+                                    },
+                              icon: _isScanning
+                                  ? const SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        valueColor: AlwaysStoppedAnimation(
+                                          Colors.white,
+                                        ),
+                                      ),
+                                    )
+                                  : const Icon(Icons.search),
+                              label: Text(
+                                _isScanning
+                                    ? 'Scanning...'
+                                    : 'Scan Printer LAN',
+                              ),
                             ),
                           ),
                           const SizedBox(height: 16),
-                          
+
                           if (_discoveredPrinters.isNotEmpty) ...[
                             Container(
                               padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(color: Colors.blue.shade50, borderRadius: BorderRadius.circular(8), border: Border.all(color: Colors.blue.shade200)),
+                              decoration: BoxDecoration(
+                                color: Colors.blue.shade50,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: Colors.blue.shade200),
+                              ),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text('Printer Ditemukan (${_discoveredPrinters.length})', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.blue.shade900)),
-                                  const SizedBox(height: 12),
-                                  ...(_discoveredPrinters.map((p) => Container(
-                                    margin: const EdgeInsets.only(bottom: 8),
-                                    padding: const EdgeInsets.all(8),
-                                    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(6), border: Border.all(color: Colors.blue.shade100)),
-                                    child: Column(
-                                      children: [
-                                        Row(children: [Icon(Icons.print, color: Colors.blue), const SizedBox(width: 8), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(p['name']!, style: const TextStyle(fontWeight: FontWeight.bold)), Text(p['ip']!, style: TextStyle(fontSize: 12, color: Colors.grey))]))]),
-                                        const SizedBox(height: 8),
-                                        Row(children: [Expanded(child: OutlinedButton.icon(onPressed: () => _testPrint(p['ip']!, p['port']!), icon: const Icon(Icons.print, size: 16), label: const Text('Test'))), const SizedBox(width: 8), Expanded(child: ElevatedButton.icon(onPressed: () { _selectAndSavePrinter(p); Navigator.pop(context); }, icon: const Icon(Icons.check, size: 16), label: const Text('Pilih')))]),
-                                      ],
+                                  Text(
+                                    'Printer Ditemukan (${_discoveredPrinters.length})',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.blue.shade900,
                                     ),
-                                  ))),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  ...(_discoveredPrinters.map(
+                                    (p) => Container(
+                                      margin: const EdgeInsets.only(bottom: 8),
+                                      padding: const EdgeInsets.all(8),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white,
+                                        borderRadius: BorderRadius.circular(6),
+                                        border: Border.all(
+                                          color: Colors.blue.shade100,
+                                        ),
+                                      ),
+                                      child: Column(
+                                        children: [
+                                          Row(
+                                            children: [
+                                              Icon(
+                                                Icons.print,
+                                                color: Colors.blue,
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                child: Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                    Text(
+                                                      p['name']!,
+                                                      style: const TextStyle(
+                                                        fontWeight:
+                                                            FontWeight.bold,
+                                                      ),
+                                                    ),
+                                                    Text(
+                                                      p['ip']!,
+                                                      style: TextStyle(
+                                                        fontSize: 12,
+                                                        color: Colors.grey,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 8),
+                                          Row(
+                                            children: [
+                                              Expanded(
+                                                child: OutlinedButton.icon(
+                                                  onPressed: () => _testPrint(
+                                                    p['ip']!,
+                                                    p['port']!,
+                                                  ),
+                                                  icon: const Icon(
+                                                    Icons.print,
+                                                    size: 16,
+                                                  ),
+                                                  label: const Text('Test'),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                child: ElevatedButton.icon(
+                                                  onPressed: () {
+                                                    _selectAndSavePrinter(p);
+                                                    Navigator.pop(context);
+                                                  },
+                                                  icon: const Icon(
+                                                    Icons.check,
+                                                    size: 16,
+                                                  ),
+                                                  label: const Text('Pilih'),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  )),
                                 ],
                               ),
                             ),
                           ],
-                          if (_isScanning) const Padding(padding: EdgeInsets.all(16), child: CircularProgressIndicator()),
+                          if (_isScanning)
+                            const Padding(
+                              padding: EdgeInsets.all(16),
+                              child: CircularProgressIndicator(),
+                            ),
                         ],
-                        
+
                         // Manual Mode
                         if (_inputMode == 'manual') ...[
                           TextFormField(
@@ -628,7 +812,9 @@ class _PrinterPageState extends State<PrinterPage> {
                               hintText: '9100',
                             ),
                             keyboardType: TextInputType.number,
-                            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                            inputFormatters: [
+                              FilteringTextInputFormatter.digitsOnly,
+                            ],
                             onChanged: (_) {
                               setDialogState(() {});
                             },
@@ -650,7 +836,10 @@ class _PrinterPageState extends State<PrinterPage> {
                             children: [
                               Expanded(
                                 child: OutlinedButton.icon(
-                                  onPressed: () => _testPrint(_manualIpController.text, _manualPortController.text),
+                                  onPressed: () => _testPrint(
+                                    _manualIpController.text,
+                                    _manualPortController.text,
+                                  ),
                                   icon: const Icon(Icons.print),
                                   label: const Text('Test Print'),
                                 ),
@@ -658,16 +847,21 @@ class _PrinterPageState extends State<PrinterPage> {
                               const SizedBox(width: 12),
                               Expanded(
                                 child: ElevatedButton.icon(
-                                  onPressed: _manualIpController.text.isEmpty ? null : () {
-                                    _selectAndSavePrinter({
-                                      'ip': _manualIpController.text,
-                                      'port': _manualPortController.text,
-                                      'name': _printerNameController.text.isNotEmpty 
-                                        ? _printerNameController.text 
-                                        : 'Printer di ${_manualIpController.text}',
-                                    });
-                                    Navigator.pop(context);
-                                  },
+                                  onPressed: _manualIpController.text.isEmpty
+                                      ? null
+                                      : () {
+                                          _selectAndSavePrinter({
+                                            'ip': _manualIpController.text,
+                                            'port': _manualPortController.text,
+                                            'name':
+                                                _printerNameController
+                                                    .text
+                                                    .isNotEmpty
+                                                ? _printerNameController.text
+                                                : 'Printer di ${_manualIpController.text}',
+                                          });
+                                          Navigator.pop(context);
+                                        },
                                   icon: const Icon(Icons.check),
                                   label: const Text('Simpan'),
                                 ),
@@ -686,30 +880,83 @@ class _PrinterPageState extends State<PrinterPage> {
       ),
     );
   }
-  
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Pengaturan Printer LAN')),
       body: _savedPrinters.isEmpty
-          ? Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(Icons.print_disabled, size: 100, color: Colors.grey.shade400), const SizedBox(height: 16), Text('Belum ada printer', style: TextStyle(fontSize: 18, color: Colors.grey.shade600))]))
+          ? Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    Icons.print_disabled,
+                    size: 100,
+                    color: Colors.grey.shade400,
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    'Belum ada printer',
+                    style: TextStyle(fontSize: 18, color: Colors.grey.shade600),
+                  ),
+                ],
+              ),
+            )
           : ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                Text('Printer Kasir', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: _savedPrinters.any((p) => p['type'] == 'cashier') ? Colors.black : Colors.grey)),
+                Text(
+                  'Printer Kasir',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: _savedPrinters.any((p) => p['type'] == 'cashier')
+                        ? Colors.black
+                        : Colors.grey,
+                  ),
+                ),
                 const SizedBox(height: 8),
-                ..._savedPrinters.where((p) => p['type'] == 'cashier').map(_buildCard),
+                ..._savedPrinters
+                    .where((p) => p['type'] == 'cashier')
+                    .map(_buildCard),
                 const SizedBox(height: 24),
-                Text('Printer Chacker', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: _savedPrinters.any((p) => p['type'] == 'chacker') ? Colors.black : Colors.grey)),
+                Text(
+                  'Printer Chacker',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: _savedPrinters.any((p) => p['type'] == 'chacker')
+                        ? Colors.black
+                        : Colors.grey,
+                  ),
+                ),
                 const SizedBox(height: 8),
-                ..._savedPrinters.where((p) => p['type'] == 'chacker').map(_buildCard),
+                ..._savedPrinters
+                    .where((p) => p['type'] == 'chacker')
+                    .map(_buildCard),
                 const SizedBox(height: 24),
-                Text('Printer Kitchen', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: _savedPrinters.any((p) => p['type'] == 'kitchen') ? Colors.black : Colors.grey)),
+                Text(
+                  'Printer Kitchen',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: _savedPrinters.any((p) => p['type'] == 'kitchen')
+                        ? Colors.black
+                        : Colors.grey,
+                  ),
+                ),
                 const SizedBox(height: 8),
-                ..._savedPrinters.where((p) => p['type'] == 'kitchen').map(_buildCard),
+                ..._savedPrinters
+                    .where((p) => p['type'] == 'kitchen')
+                    .map(_buildCard),
               ],
             ),
-      floatingActionButton: FloatingActionButton.extended(onPressed: _showScanDialog, icon: const Icon(Icons.add), label: const Text('Tambah Printer')),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _showScanDialog,
+        icon: const Icon(Icons.add),
+        label: const Text('Tambah Printer'),
+      ),
     );
   }
 
@@ -741,7 +988,10 @@ class _PrinterPageState extends State<PrinterPage> {
           backgroundColor: bgColor,
           child: Icon(icon, color: iconColor),
         ),
-        title: Text(p['name'], style: const TextStyle(fontWeight: FontWeight.bold)),
+        title: Text(
+          p['name'],
+          style: const TextStyle(fontWeight: FontWeight.bold),
+        ),
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -749,7 +999,10 @@ class _PrinterPageState extends State<PrinterPage> {
             Text('IP: ${p['ip']}:${p['port']}'),
             Text('Kertas: ${p['paperWidth']}mm'),
             if (printerType == 'kitchen' && p['categoryName'] != null)
-              Text('Kategori: ${p['categoryName']}', style: TextStyle(fontSize: 12, color: Colors.grey[600])),
+              Text(
+                'Kategori: ${p['categoryName']}',
+                style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+              ),
           ],
         ),
         trailing: Row(

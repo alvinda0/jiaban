@@ -13,7 +13,9 @@ class PromoValidationResponse {
     return PromoValidationResponse(
       success: json['success'] ?? false,
       message: json['message'] ?? '',
-      data: json['data'] != null ? PromoValidation.fromJson(json['data']) : null,
+      data: json['data'] != null
+          ? PromoValidation.fromJson(json['data'])
+          : null,
     );
   }
 }
@@ -40,15 +42,32 @@ class PromoValidation {
   });
 
   factory PromoValidation.fromJson(Map<String, dynamic> json) {
+    // Handle both old format (direct properties) and new format (nested in 'voucher')
+    final voucherData = json['voucher'] as Map<String, dynamic>? ?? json;
+
     return PromoValidation(
-      id: json['id'] ?? '',
-      name: json['name'] ?? '',
-      description: json['description'] ?? '',
-      discountType: json['discount_type'] ?? '',
-      discountValue: (json['discount_value'] ?? 0).toDouble(),
-      maxDiscount: json['max_discount'] ?? 0,
-      promoCode: json['promo_code'] ?? '',
-      bundle: json['bundle'] as Map<String, dynamic>?,
+      id: voucherData['id'] ?? json['id'] ?? '',
+      name: voucherData['name'] ?? json['name'] ?? '',
+      description: voucherData['description'] ?? json['description'] ?? '',
+      discountType:
+          voucherData['discount_type'] ?? json['discount_type'] ?? 'percentage',
+      discountValue:
+          ((voucherData['discount_value'] ?? json['discount_value']) as num?)
+              ?.toDouble() ??
+          0.0,
+      maxDiscount:
+          ((voucherData['max_discount'] ?? json['max_discount']) as num?)
+              ?.toInt() ??
+          0,
+      promoCode:
+          voucherData['code'] ??
+          voucherData['promo_code'] ??
+          json['code'] ??
+          json['promo_code'] ??
+          '',
+      bundle:
+          voucherData['bundle'] as Map<String, dynamic>? ??
+          json['bundle'] as Map<String, dynamic>?,
     );
   }
 
@@ -56,7 +75,7 @@ class PromoValidation {
   int calculateDiscount(double subtotal) {
     // Bundle promos don't use traditional discount calculation
     if (bundle != null) return 0;
-    
+
     if (discountType == 'percent') {
       final discount = subtotal * (discountValue / 100);
       return discount > maxDiscount ? maxDiscount : discount.toInt();
@@ -76,7 +95,8 @@ class PromoValidation {
   int get bundleRequiredQty => bundle?['required_qty'] as int? ?? 1;
 
   // Get bundle price
-  double get bundlePrice => (bundle?['bundle_price'] as num?)?.toDouble() ?? 0.0;
+  double get bundlePrice =>
+      (bundle?['bundle_price'] as num?)?.toDouble() ?? 0.0;
 
   // Check if bundle should be auto-added
   bool get bundleAutoAdd => bundle?['auto_add'] as bool? ?? false;

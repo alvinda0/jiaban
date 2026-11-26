@@ -18,6 +18,7 @@ import 'data/repositories/tax_repository.dart';
 import 'data/repositories/stock_product_repository.dart';
 import 'data/repositories/qr_code_repository.dart';
 import 'data/repositories/voucher_repository.dart';
+import 'data/repositories/sales_repository.dart';
 import 'presentation/bloc/auth/auth_bloc.dart';
 import 'presentation/bloc/auth/auth_event.dart';
 import 'presentation/bloc/auth/auth_state.dart';
@@ -40,6 +41,7 @@ import 'presentation/pages/taxes/taxes_page.dart';
 import 'presentation/pages/printer/printer_page.dart';
 import 'presentation/pages/pin/pin_page.dart';
 import 'presentation/pages/placeholder_page.dart';
+import 'presentation/pages/sales/sales_report_page.dart';
 
 // Auto-print service disabled
 // import 'services/auto_print_service.dart';
@@ -88,6 +90,7 @@ class _MyAppState extends State<MyApp> {
     final stockProductRepository = StockProductRepository(dioClient);
     final qrCodeRepository = QrCodeRepository(dioClient.dio);
     final voucherRepository = VoucherRepository(dioClient.dio);
+    final salesRepository = SalesRepository();
 
     // Auto-print service disabled - no longer polling /v2/orders/printer
     // _autoPrintService.initialize(orderRepository);
@@ -114,6 +117,7 @@ class _MyAppState extends State<MyApp> {
           ),
           RepositoryProvider<QrCodeRepository>.value(value: qrCodeRepository),
           RepositoryProvider<VoucherRepository>.value(value: voucherRepository),
+          RepositoryProvider<SalesRepository>.value(value: salesRepository),
         ],
         child: MultiBlocProvider(
           providers: [
@@ -165,6 +169,7 @@ class _MyAppState extends State<MyApp> {
               AppRoutes.taxes: (context) => const TaxesPage(),
               AppRoutes.printer: (context) => const PrinterPage(),
               AppRoutes.pin: (context) => const PinPage(),
+              AppRoutes.salesReport: (context) => const SalesReportPage(),
             },
             onGenerateRoute: (settings) {
               final title = AppRoutes.getTitle(settings.name ?? '/');
