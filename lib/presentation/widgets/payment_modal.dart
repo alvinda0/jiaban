@@ -152,16 +152,88 @@ class _PaymentModalState extends State<PaymentModal> {
   // Default Cash. Set ke null agar default "-- Pilih Metode Pembayaran --".
   PaymentMethod? _method;
 
-  // Gunakan data dari OrderDetail
   double get _subtotal => widget.orderDetail.baseAmount.toDouble();
   double get _discount =>
       (widget.orderDetail.discountAmount.toDouble() + _appliedPromoDiscount);
   double get _adjustment => widget.orderDetail.adjustmentAmount.toDouble();
-  double get _tax => widget.orderDetail.taxAmount.toDouble();
+  double get _serviceCharge {
+    // Extract service charge from taxes
+    double sc = 0;
+    double scRate = 0;
+    for (var tax in widget.orderDetail.taxes) {
+      if (tax.name.toLowerCase().contains('service') ||
+          tax.name.toLowerCase().contains('sc')) {
+        sc += tax.amount.toDouble();
+        scRate += tax.rate.toDouble();
+      }
+    }
 
-  /// Total = grand_total dari API, jangan recalculate
-  /// Karena taxAmount sudah include SC + Tax
-  double get _total => widget.orderDetail.totalAmount.toDouble();
+    // If ANY discount exists, recalculate SC based on discounted base (LOCAL CALCULATION)
+    if (_discount > 0 && scRate > 0) {
+      final baseAfterDiscount = _subtotal - _discount;
+      final recalculatedSc = baseAfterDiscount * (scRate / 100);
+      debugPrint(
+        '🔧 [SC RECALC] Original: $sc, Rate: $scRate%, Base before: $_subtotal, Discount: $_discount, Base after discount: $baseAfterDiscount, Recalculated: $recalculatedSc',
+      );
+      return recalculatedSc;
+    }
+
+    return sc;
+  }
+
+  double get _tax {
+    // Extract only actual tax (excluding service charge)
+    double tax = 0;
+    double taxRate = 0;
+    for (var tax_item in widget.orderDetail.taxes) {
+      if (!tax_item.name.toLowerCase().contains('service') &&
+          !tax_item.name.toLowerCase().contains('sc')) {
+        tax += tax_item.amount.toDouble();
+        taxRate += tax_item.rate.toDouble();
+      }
+    }
+
+    // If ANY discount exists, recalculate tax based on discounted base + SC
+    // Tax should be calculated on (base + SC), not just base
+    if (_discount > 0 && taxRate > 0) {
+      final baseAfterDiscount = _subtotal - _discount;
+      // Tax is calculated on base + service charge
+      final baseForTax = baseAfterDiscount + _serviceCharge;
+      final recalculatedTax = baseForTax * (taxRate / 100);
+      debugPrint(
+        '🔧 [TAX RECALC] Original: $tax, Rate: $taxRate%, Base before discount: $_subtotal, Discount: $_discount, Base after discount: $baseAfterDiscount, SC: $_serviceCharge, Base for tax (after SC): $baseForTax, Recalculated: $recalculatedTax',
+      );
+      return recalculatedTax;
+    }
+
+    return tax;
+  }
+
+  /// Calculate total manually: Subtotal - Discount + Adjustment + ServiceCharge + Tax
+  double get _calculatedTotal {
+    return _subtotal - _discount + _adjustment + _serviceCharge + _tax;
+  }
+
+  /// Use calculated total for display
+  /// When promo is applied locally, use calculated total (API hasn't updated yet)
+  /// Otherwise use API total
+  double get _total {
+    final apiTotal = widget.orderDetail.totalAmount.toDouble();
+
+    // If we have applied promo locally, use calculated total
+    if (_appliedPromoDiscount > 0) {
+      debugPrint(
+        '💰 Using CALCULATED total (promo applied locally): $_calculatedTotal',
+      );
+      return _calculatedTotal;
+    }
+
+    // Otherwise use API total
+    debugPrint(
+      '💰 Total Calculation: Subtotal($_subtotal) - Discount($_discount) + Adj($_adjustment) + SC($_serviceCharge) + Tax($_tax) = Calculated($_calculatedTotal) vs API($apiTotal)',
+    );
+    return apiTotal > 0 ? apiTotal : _calculatedTotal;
+  }
 
   // Extract voucher name from notes if exists
   String? get _voucherName {
@@ -302,6 +374,9 @@ class _PaymentModalState extends State<PaymentModal> {
         _appliedPromoCode = promoCode;
         _appliedPromoName = promoName;
         _appliedPromoDiscount = discountAmount;
+        debugPrint(
+          '✅ [PROMO APPLIED] Code: $promoCode, Name: $promoName, Discount: $discountAmount',
+        );
       });
 
       ScaffoldMessenger.of(context).showSnackBar(
@@ -310,6 +385,13 @@ class _PaymentModalState extends State<PaymentModal> {
           backgroundColor: Colors.green,
         ),
       );
+
+      // Extra debug after setState completes
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        debugPrint(
+          '📋 [AFTER REBUILD] _total: $_total, _payable: $_payable, _appliedPromoDiscount: $_appliedPromoDiscount',
+        );
+      });
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -426,13 +508,46 @@ class _PaymentModalState extends State<PaymentModal> {
                   : '- ${formatRp(_adjustment.abs())}',
               valueColor: _adjustment > 0 ? _greenDark : _red,
             ),
-          // Display taxes
+          // Display taxes - use recalculated values if discount exists
           if (widget.orderDetail.taxes.isNotEmpty)
-            ...widget.orderDetail.taxes.map(
-              (tax) => _billRow(
-                '${tax.name} (${tax.rate.toStringAsFixed(1)}%)',
-                formatRp(tax.amount),
-              ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Find SC rate and display with recalculated value
+                ...(() {
+                  for (var tax in widget.orderDetail.taxes) {
+                    if (tax.name.toLowerCase().contains('service') ||
+                        tax.name.toLowerCase().contains('sc')) {
+                      if (_serviceCharge > 0) {
+                        return [
+                          _billRow(
+                            '${tax.name} (${tax.rate.toStringAsFixed(1)}%)',
+                            formatRp(_serviceCharge),
+                          ),
+                        ];
+                      }
+                    }
+                  }
+                  return [];
+                }()),
+                // Find Tax rate and display with recalculated value
+                ...(() {
+                  for (var tax in widget.orderDetail.taxes) {
+                    if (!tax.name.toLowerCase().contains('service') &&
+                        !tax.name.toLowerCase().contains('sc')) {
+                      if (_tax > 0) {
+                        return [
+                          _billRow(
+                            '${tax.name} (${tax.rate.toStringAsFixed(1)}%)',
+                            formatRp(_tax),
+                          ),
+                        ];
+                      }
+                    }
+                  }
+                  return [];
+                }()),
+              ],
             )
           else if (_tax > 0)
             _billRow('Pajak', formatRp(_tax)),
@@ -1067,12 +1182,21 @@ class _PaymentModalState extends State<PaymentModal> {
               onPressed: canPay
                   ? () async {
                       try {
+                        // Log values BEFORE sending
+                        debugPrint(
+                          '🔵 [PAYMENT BUTTON CLICKED] _total: $_total, _payable: $_payable, _appliedPromoDiscount: $_appliedPromoDiscount, _appliedPromoCode: $_appliedPromoCode',
+                        );
+
                         // Call onPay and WAIT for it to complete
                         await widget.onPay?.call(
                           _method!,
                           _received,
                           _appliedPromoCode,
                           _payable,
+                        );
+
+                        debugPrint(
+                          '✅ [PAYMENT SENT] Sent _payable: $_payable to API',
                         );
 
                         // Only trigger success callback after onPay succeeds

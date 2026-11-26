@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+
+import 'dart:io';
+
 import '../../../../data/models/sales/sales_report_model.dart';
 import '../../../../data/repositories/sales_repository.dart';
+import '../../../../data/repositories/printer_repository.dart';
 
 class SalesReportDialog extends StatefulWidget {
   const SalesReportDialog({super.key});
@@ -12,12 +16,12 @@ class SalesReportDialog extends StatefulWidget {
 
 class _SalesReportDialogState extends State<SalesReportDialog> {
   final _salesRepository = SalesRepository();
-  
+
   DateTime _dateFrom = DateTime.now();
   DateTime _dateTo = DateTime.now();
   TimeOfDay _timeFrom = const TimeOfDay(hour: 0, minute: 0);
   TimeOfDay _timeTo = const TimeOfDay(hour: 23, minute: 59);
-  
+
   SalesReportModel? _reportData;
   bool _isLoading = false;
   String? _errorMessage;
@@ -54,71 +58,130 @@ class _SalesReportDialogState extends State<SalesReportDialog> {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [Colors.blue[700]!, Colors.blue[900]!],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
+        color: Colors.white,
         borderRadius: const BorderRadius.only(
-          topLeft: Radius.circular(4),
-          topRight: Radius.circular(4),
+          topLeft: Radius.circular(12),
+          topRight: Radius.circular(12),
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.blue.withOpacity(0.3),
+            color: Colors.grey.withValues(alpha: 0.15),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
         ],
+        border: Border(bottom: BorderSide(color: Colors.grey[200]!, width: 1)),
       ),
       child: Row(
         children: [
           Container(
-            padding: const EdgeInsets.all(10),
+            padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.2),
-              borderRadius: BorderRadius.circular(12),
+              color: Colors.blue[50],
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: Colors.blue[200]!),
             ),
-            child: const Icon(Icons.assessment, color: Colors.white, size: 28),
+            child: Icon(Icons.assessment, color: Colors.blue[700], size: 32),
           ),
           const SizedBox(width: 16),
-          const Expanded(
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   'Sales Report',
                   style: TextStyle(
-                    fontSize: 20,
+                    fontSize: 22,
                     fontWeight: FontWeight.bold,
-                    color: Colors.white,
+                    color: Colors.grey[800],
+                    letterSpacing: 0.5,
                   ),
                 ),
-                SizedBox(height: 4),
+                const SizedBox(height: 4),
                 Text(
-                  'Laporan Penjualan',
+                  'Laporan Penjualan Harian',
                   style: TextStyle(
-                    fontSize: 13,
-                    color: Colors.white70,
+                    fontSize: 12,
+                    color: Colors.grey[600],
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
               ],
             ),
           ),
-          if (_reportData != null)
-            IconButton(
-              icon: const Icon(Icons.arrow_back, color: Colors.white),
-              onPressed: () {
-                setState(() {
-                  _reportData = null;
-                  _errorMessage = null;
-                });
-              },
-              tooltip: 'Kembali ke Filter',
+          if (_reportData != null) ...[
+            Tooltip(
+              message: 'Print Laporan',
+              child: Container(
+                decoration: BoxDecoration(
+                  color: Colors.amber[400],
+                  borderRadius: BorderRadius.circular(10),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.amber.withValues(alpha: 0.3),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: IconButton(
+                  icon: const Icon(Icons.print, color: Colors.white, size: 22),
+                  onPressed: _printReport,
+                  tooltip: 'Print',
+                  splashRadius: 24,
+                ),
+              ),
             ),
-          IconButton(
-            icon: const Icon(Icons.close, color: Colors.white),
-            onPressed: () => Navigator.pop(context),
+            const SizedBox(width: 8),
+          ],
+          if (_reportData != null)
+            Tooltip(
+              message: 'Kembali ke Filter',
+              child: Container(
+                decoration: BoxDecoration(
+                  color: Colors.grey[100],
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: Colors.grey[300]!),
+                ),
+                child: IconButton(
+                  icon: Icon(
+                    Icons.arrow_back,
+                    color: Colors.grey[700],
+                    size: 22,
+                  ),
+                  onPressed: () {
+                    setState(() {
+                      _reportData = null;
+                      _errorMessage = null;
+                    });
+                  },
+                  tooltip: 'Back',
+                  splashRadius: 24,
+                ),
+              ),
+            ),
+          const SizedBox(width: 8),
+          Tooltip(
+            message: 'Tutup',
+            child: Container(
+              decoration: BoxDecoration(
+                color: Colors.red[400],
+                borderRadius: BorderRadius.circular(10),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.red.withValues(alpha: 0.3),
+                    blurRadius: 6,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: IconButton(
+                icon: const Icon(Icons.close, color: Colors.white, size: 22),
+                onPressed: () => Navigator.pop(context),
+                tooltip: 'Close',
+                splashRadius: 24,
+              ),
+            ),
           ),
         ],
       ),
@@ -136,7 +199,7 @@ class _SalesReportDialogState extends State<SalesReportDialog> {
             style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 16),
-          
+
           // Date Row - Tanggal Mulai dan Selesai
           Row(
             children: [
@@ -177,15 +240,15 @@ class _SalesReportDialogState extends State<SalesReportDialog> {
               ),
             ],
           ),
-          
+
           const SizedBox(height: 24),
-          
+
           const Text(
             'Jam (Opsional)',
             style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 16),
-          
+
           // Time Row - Jam Mulai dan Selesai
           Row(
             children: [
@@ -222,9 +285,9 @@ class _SalesReportDialogState extends State<SalesReportDialog> {
               ),
             ],
           ),
-          
+
           const SizedBox(height: 24),
-          
+
           // Quick filters
           Wrap(
             spacing: 8,
@@ -239,7 +302,9 @@ class _SalesReportDialogState extends State<SalesReportDialog> {
                 });
               }),
               _buildQuickFilterChip('Kemarin', () {
-                final yesterday = DateTime.now().subtract(const Duration(days: 1));
+                final yesterday = DateTime.now().subtract(
+                  const Duration(days: 1),
+                );
                 setState(() {
                   _dateFrom = yesterday;
                   _dateTo = yesterday;
@@ -265,7 +330,7 @@ class _SalesReportDialogState extends State<SalesReportDialog> {
               }),
             ],
           ),
-          
+
           if (_errorMessage != null) ...[
             const SizedBox(height: 16),
             Container(
@@ -289,27 +354,57 @@ class _SalesReportDialogState extends State<SalesReportDialog> {
               ),
             ),
           ],
-          
+
           const SizedBox(height: 24),
-          
+
           // Generate Button
-          ElevatedButton.icon(
-            onPressed: _isLoading ? null : _generateReport,
-            icon: _isLoading
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.summarize),
-            label: Text(_isLoading ? 'Memuat...' : 'Lihat Laporan'),
-            style: ElevatedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              backgroundColor: Colors.blue[700],
-              foregroundColor: Colors.white,
-              textStyle: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
+          Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [Colors.grey[700]!, Colors.grey[600]!],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(12),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.grey.withValues(alpha: 0.3),
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: ElevatedButton.icon(
+              onPressed: _isLoading ? null : _generateReport,
+              icon: _isLoading
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.5,
+                        valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                      ),
+                    )
+                  : const Icon(Icons.summarize, size: 24),
+              label: Text(
+                _isLoading ? 'Memproses...' : 'Lihat Laporan Lengkap',
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 0.5,
+                ),
+              ),
+              style: ElevatedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(
+                  vertical: 18,
+                  horizontal: 24,
+                ),
+                backgroundColor: Colors.transparent,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
             ),
           ),
@@ -325,15 +420,44 @@ class _SalesReportDialogState extends State<SalesReportDialog> {
   }) {
     return InkWell(
       onTap: onTap,
-      child: InputDecorator(
-        decoration: InputDecoration(
-          labelText: label,
-          border: const OutlineInputBorder(),
-          suffixIcon: const Icon(Icons.calendar_today),
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        decoration: BoxDecoration(
+          border: Border.all(color: Colors.grey[300]!, width: 1.5),
+          borderRadius: BorderRadius.circular(10),
+          color: Colors.grey[50],
         ),
-        child: Text(
-          DateFormat('dd MMM yyyy').format(date),
-          style: const TextStyle(fontSize: 16),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+        child: Row(
+          children: [
+            Icon(Icons.calendar_today, color: Colors.grey[700], size: 18),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: Colors.grey[700],
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    DateFormat('dd MMM yyyy').format(date),
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.black87,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -346,15 +470,44 @@ class _SalesReportDialogState extends State<SalesReportDialog> {
   }) {
     return InkWell(
       onTap: onTap,
-      child: InputDecorator(
-        decoration: InputDecoration(
-          labelText: label,
-          border: const OutlineInputBorder(),
-          suffixIcon: const Icon(Icons.access_time),
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        decoration: BoxDecoration(
+          border: Border.all(color: Colors.grey[300]!, width: 1.5),
+          borderRadius: BorderRadius.circular(10),
+          color: Colors.grey[50],
         ),
-        child: Text(
-          time.format(context),
-          style: const TextStyle(fontSize: 16),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+        child: Row(
+          children: [
+            Icon(Icons.access_time, color: Colors.grey[700], size: 18),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: Colors.grey[700],
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    time.format(context),
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.black87,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -362,10 +515,15 @@ class _SalesReportDialogState extends State<SalesReportDialog> {
 
   Widget _buildQuickFilterChip(String label, VoidCallback onTap) {
     return ActionChip(
-      label: Text(label),
+      label: Text(
+        label,
+        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12),
+      ),
       onPressed: onTap,
       backgroundColor: Colors.blue[50],
-      side: BorderSide(color: Colors.blue[200]!),
+      side: BorderSide(color: Colors.blue[300]!, width: 1.5),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
     );
   }
 
@@ -379,10 +537,12 @@ class _SalesReportDialogState extends State<SalesReportDialog> {
       final dateFormat = DateFormat('yyyy-MM-dd');
       final dateFrom = dateFormat.format(_dateFrom);
       final dateTo = dateFormat.format(_dateTo);
-      
-      final timeFrom = '${_timeFrom.hour.toString().padLeft(2, '0')}:'
+
+      final timeFrom =
+          '${_timeFrom.hour.toString().padLeft(2, '0')}:'
           '${_timeFrom.minute.toString().padLeft(2, '0')}:00';
-      final timeTo = '${_timeTo.hour.toString().padLeft(2, '0')}:'
+      final timeTo =
+          '${_timeTo.hour.toString().padLeft(2, '0')}:'
           '${_timeTo.minute.toString().padLeft(2, '0')}:59';
 
       final report = await _salesRepository.getSalesReport(
@@ -465,7 +625,7 @@ class _SalesReportDialogState extends State<SalesReportDialog> {
 
   Widget _buildSummaryCard() {
     final summary = _reportData!.summary;
-    
+
     return Card(
       elevation: 4,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -490,7 +650,11 @@ class _SalesReportDialogState extends State<SalesReportDialog> {
                     color: Colors.green[700],
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: const Icon(Icons.summarize, color: Colors.white, size: 24),
+                  child: const Icon(
+                    Icons.summarize,
+                    color: Colors.white,
+                    size: 24,
+                  ),
                 ),
                 const SizedBox(width: 12),
                 const Text(
@@ -504,7 +668,7 @@ class _SalesReportDialogState extends State<SalesReportDialog> {
               ],
             ),
             const SizedBox(height: 20),
-            
+
             // Highlighted grand total
             Container(
               padding: const EdgeInsets.all(16),
@@ -526,11 +690,18 @@ class _SalesReportDialogState extends State<SalesReportDialog> {
                     children: [
                       Row(
                         children: [
-                          Icon(Icons.shopping_cart, color: Colors.green[700], size: 20),
+                          Icon(
+                            Icons.shopping_cart,
+                            color: Colors.green[700],
+                            size: 20,
+                          ),
                           const SizedBox(width: 8),
                           const Text(
                             'Total Order',
-                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                            ),
                           ),
                         ],
                       ),
@@ -550,11 +721,18 @@ class _SalesReportDialogState extends State<SalesReportDialog> {
                     children: [
                       Row(
                         children: [
-                          Icon(Icons.attach_money, color: Colors.green[700], size: 20),
+                          Icon(
+                            Icons.attach_money,
+                            color: Colors.green[700],
+                            size: 20,
+                          ),
                           const SizedBox(width: 8),
                           const Text(
                             'Grand Total',
-                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                            ),
                           ),
                         ],
                       ),
@@ -571,20 +749,41 @@ class _SalesReportDialogState extends State<SalesReportDialog> {
                 ],
               ),
             ),
-            
+
             const SizedBox(height: 16),
-            
+
             // Details
-            _buildSummaryDetailRow('Subtotal', _currencyFormat.format(summary.totalSubtotal), Icons.receipt_long),
+            _buildSummaryDetailRow(
+              'Subtotal',
+              _currencyFormat.format(summary.totalSubtotal),
+              Icons.receipt_long,
+            ),
             if (summary.totalDiscount > 0)
-              _buildSummaryDetailRow('Diskon', _currencyFormat.format(summary.totalDiscount), Icons.discount, isNegative: true),
-            _buildSummaryDetailRow('Service Charge', _currencyFormat.format(summary.totalServiceCharge), Icons.room_service),
-            _buildSummaryDetailRow('PB1 (Pajak)', _currencyFormat.format(summary.totalTax), Icons.receipt),
+              _buildSummaryDetailRow(
+                'Diskon',
+                _currencyFormat.format(summary.totalDiscount),
+                Icons.discount,
+                isNegative: true,
+              ),
+            _buildSummaryDetailRow(
+              'Service Charge',
+              _currencyFormat.format(summary.totalServiceCharge),
+              Icons.room_service,
+            ),
+            _buildSummaryDetailRow(
+              'PB1 (Pajak)',
+              _currencyFormat.format(summary.totalTax),
+              Icons.receipt,
+            ),
             if (summary.totalRounding != 0)
-              _buildSummaryDetailRow('Pembulatan', _currencyFormat.format(summary.totalRounding), Icons.money_off),
-            
+              _buildSummaryDetailRow(
+                'Pembulatan',
+                _currencyFormat.format(summary.totalRounding),
+                Icons.money_off,
+              ),
+
             const Divider(height: 24, thickness: 2),
-            
+
             _buildSummaryDetailRow(
               'Rata-rata per Order',
               _currencyFormat.format(summary.avgOrderValue),
@@ -597,8 +796,13 @@ class _SalesReportDialogState extends State<SalesReportDialog> {
     );
   }
 
-  Widget _buildSummaryDetailRow(String label, String value, IconData icon,
-      {bool isNegative = false, Color? color}) {
+  Widget _buildSummaryDetailRow(
+    String label,
+    String value,
+    IconData icon, {
+    bool isNegative = false,
+    Color? color,
+  }) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
@@ -608,10 +812,7 @@ class _SalesReportDialogState extends State<SalesReportDialog> {
           Expanded(
             child: Text(
               label,
-              style: TextStyle(
-                fontSize: 13,
-                color: color ?? Colors.grey[700],
-              ),
+              style: TextStyle(fontSize: 13, color: color ?? Colors.grey[700]),
             ),
           ),
           Text(
@@ -627,8 +828,13 @@ class _SalesReportDialogState extends State<SalesReportDialog> {
     );
   }
 
-  Widget _buildSummaryRow(String label, String value,
-      {bool isBold = false, bool isNegative = false, Color? color}) {
+  Widget _buildSummaryRow(
+    String label,
+    String value, {
+    bool isBold = false,
+    bool isNegative = false,
+    Color? color,
+  }) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
@@ -655,7 +861,7 @@ class _SalesReportDialogState extends State<SalesReportDialog> {
 
   Widget _buildProductsCard() {
     final products = _reportData!.products;
-    
+
     if (products.isEmpty) {
       return const SizedBox.shrink();
     }
@@ -676,7 +882,11 @@ class _SalesReportDialogState extends State<SalesReportDialog> {
                     color: Colors.orange[100],
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: Icon(Icons.restaurant_menu, color: Colors.orange[700], size: 20),
+                  child: Icon(
+                    Icons.restaurant_menu,
+                    color: Colors.orange[700],
+                    size: 20,
+                  ),
                 ),
                 const SizedBox(width: 12),
                 const Text(
@@ -685,7 +895,10 @@ class _SalesReportDialogState extends State<SalesReportDialog> {
                 ),
                 const Spacer(),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
                   decoration: BoxDecoration(
                     color: Colors.orange[50],
                     borderRadius: BorderRadius.circular(20),
@@ -737,7 +950,10 @@ class _SalesReportDialogState extends State<SalesReportDialog> {
                 ),
               ),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
                 decoration: BoxDecoration(
                   color: Colors.orange[700],
                   borderRadius: BorderRadius.circular(12),
@@ -791,7 +1007,7 @@ class _SalesReportDialogState extends State<SalesReportDialog> {
 
   Widget _buildDiscountsCard() {
     final discounts = _reportData!.discounts;
-    
+
     if (discounts.isEmpty) {
       return const SizedBox.shrink();
     }
@@ -869,7 +1085,7 @@ class _SalesReportDialogState extends State<SalesReportDialog> {
 
   Widget _buildTaxesCard() {
     final summary = _reportData!.summary;
-    
+
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -887,12 +1103,20 @@ class _SalesReportDialogState extends State<SalesReportDialog> {
               ],
             ),
             const Divider(height: 24),
-            _buildSummaryRow('Service Charge', _currencyFormat.format(summary.totalServiceCharge)),
-            _buildSummaryRow('PB1 (Pajak)', _currencyFormat.format(summary.totalTax)),
+            _buildSummaryRow(
+              'Service Charge',
+              _currencyFormat.format(summary.totalServiceCharge),
+            ),
+            _buildSummaryRow(
+              'PB1 (Pajak)',
+              _currencyFormat.format(summary.totalTax),
+            ),
             const Divider(height: 16),
             _buildSummaryRow(
               'Total PB1 + SC',
-              _currencyFormat.format(summary.totalServiceCharge + summary.totalTax),
+              _currencyFormat.format(
+                summary.totalServiceCharge + summary.totalTax,
+              ),
               isBold: true,
               color: Colors.purple[700],
             ),
@@ -904,7 +1128,7 @@ class _SalesReportDialogState extends State<SalesReportDialog> {
 
   Widget _buildPaymentMethodsCard() {
     final paymentMethods = _reportData!.paymentMethods;
-    
+
     if (paymentMethods.isEmpty) {
       return const SizedBox.shrink();
     }
@@ -925,7 +1149,11 @@ class _SalesReportDialogState extends State<SalesReportDialog> {
                     color: Colors.green[100],
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: Icon(Icons.payment, color: Colors.green[700], size: 20),
+                  child: Icon(
+                    Icons.payment,
+                    color: Colors.green[700],
+                    size: 20,
+                  ),
                 ),
                 const SizedBox(width: 12),
                 const Text(
@@ -969,9 +1197,9 @@ class _SalesReportDialogState extends State<SalesReportDialog> {
     final IconData icon = pm.paymentType == 'cash'
         ? Icons.money
         : pm.paymentType == 'qris'
-            ? Icons.qr_code
-            : Icons.credit_card;
-            
+        ? Icons.qr_code
+        : Icons.credit_card;
+
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(14),
@@ -1019,10 +1247,352 @@ class _SalesReportDialogState extends State<SalesReportDialog> {
             style: TextStyle(
               fontWeight: FontWeight.bold,
               color: Colors.green[700],
-              fontSize: 15),
+              fontSize: 15,
+            ),
           ),
         ],
       ),
     );
+  }
+
+  Future<void> _printReport() async {
+    if (_reportData == null) return;
+
+    try {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('🖨️ Mempersiapkan laporan untuk dicetak...'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+
+      // Format report text untuk printer
+      final StringBuffer reportText = StringBuffer();
+
+      reportText.writeln('');
+      reportText.writeln('====== LAPORAN PENJUALAN HARIAN ======');
+      reportText.writeln('');
+
+      reportText.writeln(
+        'Periode: ${_reportData!.period.dateFrom} s/d ${_reportData!.period.dateTo}',
+      );
+      reportText.writeln(
+        'Waktu: ${_reportData!.period.timeFrom} - ${_reportData!.period.timeTo}',
+      );
+      reportText.writeln('');
+      reportText.writeln('======================================');
+      reportText.writeln('RINGKASAN');
+      reportText.writeln('======================================');
+      reportText.writeln(
+        _buildLeftRight(
+          'Total Order',
+          '${_reportData!.summary.totalOrders}',
+          width: 42,
+        ),
+      );
+      reportText.writeln(
+        _buildLeftRight(
+          'Grand Total',
+          _currencyFormat.format(_reportData!.summary.totalGrandTotal),
+          width: 42,
+        ),
+      );
+      reportText.writeln(
+        _buildLeftRight(
+          'Subtotal',
+          _currencyFormat.format(_reportData!.summary.totalSubtotal),
+          width: 42,
+        ),
+      );
+      reportText.writeln('');
+
+      // ITEM DETAILS
+      debugPrint(
+        '🖨️ [ITEM DEBUG] Products count: ${_reportData!.products.length}',
+      );
+      if (_reportData!.products.isNotEmpty) {
+        reportText.writeln('======================================');
+        reportText.writeln('ITEM');
+        reportText.writeln('======================================');
+
+        for (final product in _reportData!.products) {
+          debugPrint(
+            '🖨️ [ITEM DEBUG] Product: ${product.productName}, qty: ${product.totalQty}, price: ${product.unitPrice}',
+          );
+
+          // Extract product name before parentheses/Mandarin characters
+          final cleanProductName = _extractProductName(product.productName);
+
+          if (cleanProductName.isEmpty) {
+            debugPrint(
+              '🖨️ [ITEM DEBUG] Skipping empty product name: ${product.productName}',
+            );
+            continue;
+          }
+
+          final productName = cleanProductName.length > 20
+              ? cleanProductName.substring(0, 20)
+              : cleanProductName;
+
+          reportText.writeln(productName);
+          reportText.writeln(
+            _buildLeftRight(
+              'Qty: ${product.totalQty}x',
+              '@ ${_currencyFormat.format(product.unitPrice)}',
+              width: 42,
+            ),
+          );
+          reportText.writeln(
+            _buildLeftRight(
+              '',
+              '= ${_currencyFormat.format(product.subtotal)}',
+              width: 42,
+            ),
+          );
+          reportText.writeln('');
+        }
+      } else {
+        debugPrint('🖨️ [ITEM DEBUG] No products found in report data');
+      }
+
+      reportText.writeln('');
+
+      if (_reportData!.summary.totalDiscount > 0 &&
+          _reportData!.discounts.isNotEmpty) {
+        reportText.writeln('======================================');
+        reportText.writeln('DISKON');
+        reportText.writeln('======================================');
+
+        for (final discount in _reportData!.discounts) {
+          final discountName = discount.discountName.length > 20
+              ? discount.discountName.substring(0, 20)
+              : discount.discountName;
+          reportText.writeln(
+            _buildLeftRight(
+              discountName,
+              '${discount.usageCount}x           ${_currencyFormat.format(discount.totalAmount)}',
+              width: 42,
+            ),
+          );
+        }
+
+        reportText.writeln('');
+        reportText.writeln(
+          _buildLeftRight(
+            'Total Diskon',
+            '-${_currencyFormat.format(_reportData!.summary.totalDiscount)}',
+            width: 42,
+          ),
+        );
+        reportText.writeln('');
+      }
+
+      reportText.writeln(
+        _buildLeftRight(
+          'Service Charge',
+          _currencyFormat.format(_reportData!.summary.totalServiceCharge),
+          width: 42,
+        ),
+      );
+      reportText.writeln(
+        _buildLeftRight(
+          'Pajak (PB1)',
+          _currencyFormat.format(_reportData!.summary.totalTax),
+          width: 42,
+        ),
+      );
+      reportText.writeln(
+        _buildLeftRight(
+          'Rata2/Order',
+          _currencyFormat.format(_reportData!.summary.avgOrderValue),
+          width: 42,
+        ),
+      );
+      reportText.writeln('');
+
+      reportText.writeln('======================================');
+      reportText.writeln('METODE PEMBAYARAN');
+      reportText.writeln('======================================');
+
+      double totalPaymentAmount = 0;
+      double complimentaryAmount = 0;
+
+      for (final pm in _reportData!.paymentMethods) {
+        final method = pm.paymentMethod;
+        final count = '${pm.transactionCount}x';
+        final amount = _currencyFormat.format(pm.totalAmount);
+
+        reportText.writeln(
+          _buildLeftRight(method, '$count           $amount', width: 42),
+        );
+
+        if (method.toLowerCase() == 'complimentary') {
+          complimentaryAmount += pm.totalAmount;
+        } else {
+          totalPaymentAmount += pm.totalAmount;
+        }
+      }
+
+      reportText.writeln('');
+
+      if (complimentaryAmount > 0) {
+        final totalBefore = totalPaymentAmount + complimentaryAmount;
+        reportText.writeln(
+          _buildLeftRight(
+            'Total Pembayaran',
+            _currencyFormat.format(totalBefore),
+            width: 42,
+          ),
+        );
+        reportText.writeln(
+          _buildLeftRight(
+            '- Complimentary',
+            '-${_currencyFormat.format(complimentaryAmount)}',
+            width: 42,
+          ),
+        );
+        reportText.writeln('');
+        reportText.writeln(
+          _buildLeftRight(
+            'Total Diterima',
+            _currencyFormat.format(totalPaymentAmount),
+            width: 42,
+          ),
+        );
+      } else {
+        reportText.writeln(
+          _buildLeftRight(
+            'Total Pembayaran',
+            _currencyFormat.format(totalPaymentAmount),
+            width: 42,
+          ),
+        );
+      }
+      reportText.writeln('');
+
+      debugPrint('🖨️ Report text prepared for printing');
+
+      // Send to cashier printer
+      try {
+        final printerRepo = PrinterRepository();
+        final cashierPrinter = await printerRepo.getCashierPrinter();
+
+        if (cashierPrinter == null || !cashierPrinter.isEnabled) {
+          debugPrint('⚠️ Printer kasir tidak tersedia atau tidak diaktifkan');
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('⚠️ Printer kasir tidak tersedia'),
+              backgroundColor: Colors.orange,
+              duration: Duration(seconds: 2),
+            ),
+          );
+          return;
+        }
+
+        debugPrint(
+          '📤 Sending sales report to printer: ${cashierPrinter.name}',
+        );
+
+        // Convert to ESC/POS format
+        final bytes = _textToPrinterBytes(reportText.toString());
+
+        // Send to printer via socket
+        final socket = await Socket.connect(
+          cashierPrinter.ip,
+          int.parse(cashierPrinter.port),
+          timeout: const Duration(seconds: 5),
+        );
+
+        socket.add(bytes);
+        await socket.flush();
+        await socket.close();
+
+        debugPrint('✅ Report sent to printer successfully');
+
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('✅ Laporan telah dicetak ke printer kasir'),
+            backgroundColor: Colors.green,
+            duration: Duration(seconds: 2),
+          ),
+        );
+      } catch (e) {
+        debugPrint('❌ Error sending to printer: $e');
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('❌ Gagal mengirim ke printer: ${e.toString()}'),
+            backgroundColor: Colors.red,
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
+    } catch (e) {
+      debugPrint('❌ Error printing report: $e');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('❌ Gagal mencetak: ${e.toString()}'),
+          backgroundColor: Colors.red,
+          duration: const Duration(seconds: 3),
+        ),
+      );
+    }
+  }
+
+  /// Convert text ke bytes untuk thermal printer (ESC/POS commands)
+  List<int> _textToPrinterBytes(String text) {
+    const esc = 0x1B;
+    const gs = 0x1D;
+    final List<int> bytes = [];
+
+    // ESC @ - Initialize printer
+    bytes.addAll([esc, 0x40]);
+
+    // ESC ! - Select print mode
+    bytes.addAll([esc, 0x21, 0x00]); // Normal mode
+
+    // Set line spacing to default
+    bytes.addAll([esc, 0x32]); // ESC 2 - Default line spacing
+
+    // Add text content (using codeUnits for proper encoding)
+    bytes.addAll(text.codeUnits);
+
+    // Add line feeds for spacing before cut
+    for (int i = 0; i < 5; i++) {
+      bytes.add(0x0A); // LF
+    }
+
+    // Cut paper
+    bytes.addAll([gs, 0x56, 0x00]); // GS V 0 - Full cut
+
+    debugPrint(
+      '🔡 [SALES REPORT BYTES] Text: ${text.length} chars → ${bytes.length} bytes',
+    );
+
+    return bytes;
+  }
+
+  /// Extract product name before parentheses (removes Mandarin text in parentheses)
+  /// Example: "Daging ayam (雞肉)" → "Daging ayam"
+  String _extractProductName(String text) {
+    final index = text.indexOf('(');
+    if (index == -1) {
+      // No parentheses, return as is
+      return text.trim();
+    }
+    // Return text before first parenthesis, trimmed
+    return text.substring(0, index).trim();
+  }
+
+  /// Build left-right aligned line: "Total Order                              2"
+  String _buildLeftRight(String left, String right, {int width = 42}) {
+    if (left.length + right.length >= width) {
+      return '$left $right';
+    }
+    final spaces = width - left.length - right.length;
+    return '$left${' ' * spaces}$right';
   }
 }

@@ -179,6 +179,14 @@ class _OrdersPageState extends State<OrdersPage> {
             final tenderedAmount = method.isCash ? received : payable;
             final changeAmount = tenderedAmount - payable;
 
+            // Log the payload BEFORE sending to API
+            debugPrint(
+              '💰 [PAYMENT PAYLOAD] orderId: $orderId, method: ${method.code}, payable: $payable, received: $received, tendered: $tenderedAmount, change: $changeAmount, promo: $promoCode, voucher: $voucherCode',
+            );
+            debugPrint(
+              '📤 [API CALL] addPayment(orderId: $orderId, amount: ${payable.toStringAsFixed(2)}, tenderedAmount: ${tenderedAmount.toInt()}, changeAmount: ${changeAmount.toInt()})',
+            );
+
             // Call API to add payment
             await repository.addPayment(
               orderId: orderId,
@@ -247,8 +255,9 @@ class _OrdersPageState extends State<OrdersPage> {
     PaymentMethod method,
     double amount,
     double received,
-    double changeAmount,
-  ) async {
+    double changeAmount, {
+    String? billType, // If provided, print as bill instead of payment receipt
+  }) async {
     try {
       final printerRepo = PrinterRepository();
 
@@ -326,29 +335,76 @@ class _OrdersPageState extends State<OrdersPage> {
         final customerName = orderDetail.customerName;
         final customerPhone = orderDetail.customerPhone;
 
-        // Format payment receipt using ReceiptFormatter with detailed items
-        final receiptText = ReceiptFormatter.formatPaymentReceipt(
-          orderId: orderNumber,
-          paymentTime: DateTime.now(),
-          totalAmount: orderDetail.totalAmount
-              .toDouble(), // grand_total (68,145)
-          paymentMethod: method.label,
-          storeName: storeName,
-          storeAddress: storeAddress,
-          storePhone: storePhone,
-          logoUrl: storeLogoUrl,
-          orderMethod: orderMethod,
-          tableNumber: tableNumber,
-          customerName: customerName,
-          customerPhone: customerPhone,
-          items: cartItems,
-          subtotal: subtotal,
-          discount: discount,
-          serviceCharge: serviceCharge,
-          tax: tax,
-          tenderedAmount: received,
-          changeAmount: changeAmount,
-        );
+        // Format receipt - either as payment receipt or bill
+        String receiptText;
+
+        if (billType != null) {
+          // Format as bill (Open Bill or Close Bill)
+          // Pass store details to bill formatting
+          receiptText = _formatBillReceipt(
+            orderDetail,
+            billType,
+            storeName: storeName,
+            storeAddress: storeAddress,
+            storePhone: storePhone,
+            logoUrl: storeLogoUrl,
+          );
+        } else {
+          // Format as payment receipt
+          // Need to recalculate SC and Tax if discount > 0
+          double recalculatedSC = serviceCharge;
+          double recalculatedTax = tax;
+          double scRate = 0;
+          double taxRate = 0;
+
+          // Extract rates
+          for (var taxItem in orderDetail.taxes) {
+            final nameLower = taxItem.name.toLowerCase();
+            if (nameLower.contains('service') ||
+                nameLower.contains('sc') ||
+                nameLower.contains('service charge')) {
+              scRate += taxItem.rate.toDouble();
+            } else {
+              taxRate += taxItem.rate.toDouble();
+            }
+          }
+
+          // Recalculate if discount > 0
+          if (discount > 0 && (scRate > 0 || taxRate > 0)) {
+            final baseAfterDiscount = subtotal - discount;
+
+            if (scRate > 0) {
+              recalculatedSC = baseAfterDiscount * (scRate / 100);
+            }
+
+            if (taxRate > 0) {
+              final baseForTax = baseAfterDiscount + recalculatedSC;
+              recalculatedTax = baseForTax * (taxRate / 100);
+            }
+          }
+
+          receiptText = ReceiptFormatter.formatPaymentReceipt(
+            orderId: orderNumber,
+            paymentTime: DateTime.now(),
+            totalAmount: orderDetail.totalAmount.toDouble(),
+            paymentMethod: method.label,
+            storeName: storeName,
+            storeAddress: storeAddress,
+            storePhone: storePhone,
+            logoUrl: storeLogoUrl,
+            orderMethod: orderMethod,
+            tableNumber: tableNumber,
+            customerName: customerName,
+            customerPhone: customerPhone,
+            items: cartItems,
+            subtotal: subtotal,
+            discount: discount,
+            serviceCharge: recalculatedSC,
+            tax: recalculatedTax,
+            tenderedAmount: received,
+            changeAmount: changeAmount,
+          );
+        }
 
         // Convert to printer bytes (with image support for logo)
         debugPrint('🖨️ Converting payment receipt to ESC/POS format...');
@@ -1394,426 +1450,157 @@ class _OrdersPageState extends State<OrdersPage> {
 
     // For Open Bill and Close Bill, print directly once (no quantity dialog)
     if (!mounted) return;
-    await _printBill(orderId, selectedBillType);
+    await _printPaymentReceipt(
+      orderId,
+      PaymentMethod('', '', Icons.receipt),
+      0,
+      0,
+      0,
+      billType: selectedBillType,
+    );
   }
 
-  Future<void> _printBill(String orderId, String billType) async {
-    try {
-      debugPrint(
-        '🖨️ [PRINT BILL] Printing $billType bill for order: $orderId',
+  /// Format bill receipt (Open Bill or Close Bill) with recalculated SC and Tax
+  String _formatBillReceipt(
+    OrderDetail orderDetail,
+    String billType, {
+    String storeName = '',
+    String? storeAddress,
+    String? storePhone,
+    String? logoUrl,
+  }) {
+    // Convert items to CartItemData
+    final cartItems = orderDetail.items.map((item) {
+      return CartItemData(
+        name: item.productName,
+        quantity: item.quantity.toInt(),
+        price: item.unitPrice.toDouble(),
+        variants: item.variants
+            ?.map((v) => {'option_name': '${v.groupName}: ${v.optionName}'})
+            .toList(),
       );
+    }).toList();
 
-      // Fetch order detail
-      final repository = context.read<OrderRepository>();
-      final orderDetail = await repository.getOrderDetailObject(orderId);
+    // Get financial info
+    final subtotal = orderDetail.baseAmount.toDouble();
+    final discount = orderDetail.discountAmount.toDouble();
 
-      debugPrint(
-        '🖨️ [BILL FETCH] Order detail fetched: ${orderDetail.orderNumber}',
-      );
+    // Extract SC and Tax rates from API
+    double tax = 0;
+    double serviceCharge = 0;
+    double scRate = 0;
+    double taxRate = 0;
 
-      // Get cashier or chacker printer
-      final printerRepo = PrinterRepository();
-      PrinterConfig? targetPrinter;
-
-      try {
-        final allPrinters = await printerRepo.getPrinters();
-        targetPrinter = allPrinters.firstWhere(
-          (p) => p.type.toLowerCase() == 'chacker' && p.isEnabled,
-        );
-        debugPrint(
-          '🖨️ [BILL PRINTER] Found CHACKER printer: ${targetPrinter.name}',
-        );
-      } catch (e) {
-        // Fallback to cashier
-        debugPrint('🖨️ [BILL PRINTER] No chacker, falling back to cashier');
-        targetPrinter = await printerRepo.getCashierPrinter();
-      }
-
-      if (targetPrinter == null || !targetPrinter.isEnabled) {
-        debugPrint('⚠️ [BILL] No valid printer found');
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('⚠️ Tidak ada printer cashier/chacker yang aktif'),
-            backgroundColor: Colors.orange,
-          ),
-        );
-        return;
-      }
-
-      debugPrint(
-        '🖨️ [BILL PRINTER] Target: ${targetPrinter.name} (${targetPrinter.ip}:${targetPrinter.port})',
-      );
-
-      // Format bill using professional ReceiptFormatter
-      debugPrint('🖨️ [BILL FORMAT] Formatting $billType bill...');
-      final billText = await _formatBill(orderDetail, billType);
-
-      debugPrint(
-        '🖨️ [BILL TEXT] Generated bill (${billType.toUpperCase()}), length: ${billText.length} chars',
-      );
-      debugPrint('🖨️ [BILL PREVIEW]:\n$billText\n[END PREVIEW]');
-
-      // Convert to ESC/POS bytes (with image support)
-      debugPrint('🖨️ [BILL BYTES] Converting to ESC/POS format...');
-      final data = await _textToPrinterBytesWithImage(billText);
-      debugPrint('🖨️ [BILL BYTES] Total bytes: ${data.length}');
-
-      // Send to printer
-      debugPrint('🖨️ [BILL SEND] Sending to ${targetPrinter.name}...');
-      final success = await _sendToKitchenPrinter(targetPrinter, data);
-
-      if (!mounted) return;
-
-      if (success) {
-        debugPrint(
-          '✅ [BILL SUCCESS] ${billType.toUpperCase()} bill printed successfully',
-        );
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              '✅ Print ${billType.toUpperCase()} Bill berhasil dikirim',
-            ),
-            backgroundColor: Colors.green,
-            duration: const Duration(seconds: 2),
-          ),
-        );
+    for (var taxItem in orderDetail.taxes) {
+      final nameLower = taxItem.name.toLowerCase();
+      if (nameLower.contains('service') ||
+          nameLower.contains('sc') ||
+          nameLower.contains('service charge')) {
+        serviceCharge += taxItem.amount.toDouble();
+        scRate += taxItem.rate.toDouble();
       } else {
-        debugPrint('❌ [BILL FAILED] Failed to send bill to printer');
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('❌ Gagal mengirim bill ke printer'),
-            backgroundColor: Colors.red,
-          ),
-        );
+        tax += taxItem.amount.toDouble();
+        taxRate += taxItem.rate.toDouble();
       }
-    } catch (e) {
-      debugPrint('❌ Error printing bill: $e');
-      debugPrint('❌ Stack trace: ${StackTrace.current}');
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            '❌ Error: ${e.toString().replaceAll('Exception: ', '')}',
-          ),
-          backgroundColor: Colors.red,
-        ),
-      );
     }
-  }
 
-  /// Format bill receipt as Open Bill or Close Bill using ReceiptFormatter (professional format)
-  Future<String> _formatBill(OrderDetail orderDetail, String billType) async {
-    try {
-      // Get store details for receipt header
-      String? storeAddress;
-      String? storePhone;
-      String? storeLogoUrl;
-      String storeName = orderDetail.storeName;
-      try {
-        final storeRepo = StoreRepository(dioClient: DioClient());
-        final store = await storeRepo.getStoreDetails();
-        storeName = store.name ?? orderDetail.storeName;
-        storeAddress = store.address;
-        storePhone = store.phone;
-        storeLogoUrl = store.logoUrl;
-      } catch (e) {
-        debugPrint('⚠️ Could not fetch store details: $e');
-      }
+    // If discount > 0, recalculate SC and Tax based on discount-adjusted base
+    if (discount > 0 && (scRate > 0 || taxRate > 0)) {
+      final baseAfterDiscount = subtotal - discount;
 
-      // Convert items to CartItemData format
-      final cartItems = orderDetail.items.map((item) {
-        return CartItemData(
-          name: item.productName,
-          quantity: item.quantity.toInt(),
-          price: item.unitPrice.toDouble(),
-          variants: item.variants
-              ?.map((v) => {'option_name': '${v.groupName}: ${v.optionName}'})
-              .toList(),
-        );
-      }).toList();
-
-      // Get financial info
-      final subtotal = orderDetail.baseAmount.toDouble();
-      final discount = orderDetail.discountAmount.toDouble();
-
-      // Get taxes and service charge dari API - breakdown individual items
-      double tax = 0;
-      double serviceCharge = 0;
-
-      // Loop through taxes to separate service charge and actual taxes
-      for (var taxItem in orderDetail.taxes) {
-        final nameLower = taxItem.name.toLowerCase();
-        if (nameLower.contains('service') ||
-            nameLower.contains('sc') ||
-            nameLower.contains('service charge')) {
-          serviceCharge += taxItem.amount.toDouble();
-        } else {
-          tax += taxItem.amount.toDouble();
-        }
-      }
-
-      // Format receipt based on bill type
-      String receiptText;
-      if (billType.toLowerCase() == 'open') {
-        // OPEN BILL - professional format matching create_order_page
-        receiptText = ReceiptFormatter.formatCashierReceipt(
-          orderId: orderDetail.orderNumber,
-          orderTime: DateTime.parse(orderDetail.createdAt),
-          tableNumber: orderDetail.tableNumber,
-          customerName: orderDetail.customerName,
-          customerPhone: orderDetail.customerPhone,
-          orderMethod: orderDetail.orderMethod,
-          items: cartItems,
-          subtotal: subtotal,
-          serviceCharge: serviceCharge,
-          tax: tax,
-          discount: discount,
-          promoDiscount: 0,
-          grandTotal: orderDetail.totalAmount.toDouble(),
-          storeName: storeName,
-          storeAddress: storeAddress,
-          storePhone: storePhone,
-          logoUrl: storeLogoUrl,
-          billStatus: 'OPEN BILL',
-        );
-      } else {
-        // CLOSE BILL - same format as OPEN BILL but with payment info
-        receiptText = ReceiptFormatter.formatCashierReceipt(
-          orderId: orderDetail.orderNumber,
-          orderTime: DateTime.parse(orderDetail.createdAt),
-          tableNumber: orderDetail.tableNumber,
-          customerName: orderDetail.customerName,
-          customerPhone: orderDetail.customerPhone,
-          orderMethod: orderDetail.orderMethod,
-          items: cartItems,
-          subtotal: subtotal,
-          serviceCharge: serviceCharge,
-          tax: tax,
-          discount: discount,
-          promoDiscount: 0,
-          grandTotal: orderDetail.totalAmount.toDouble(),
-          storeName: storeName,
-          storeAddress: storeAddress,
-          storePhone: storePhone,
-          logoUrl: storeLogoUrl,
-          billStatus: 'CLOSE BILL',
-        );
-
-        // Add payment section for CLOSE BILL
-        // Add payment section for CLOSE BILL
+      if (scRate > 0) {
+        final recalculatedSc = baseAfterDiscount * (scRate / 100);
         debugPrint(
-          '💳 Payment methods count: ${orderDetail.paymentMethods.length}',
+          '🖨️ [BILL SC RECALC] Original: $serviceCharge, Rate: $scRate%, Base before: $subtotal, Base after discount: $baseAfterDiscount, Recalculated: $recalculatedSc',
         );
-
-        if (orderDetail.paymentMethods.isNotEmpty) {
-          final buffer = StringBuffer(receiptText);
-          buffer.writeln('');
-          buffer.writeln('==========================================');
-          buffer.writeln('METODE PEMBAYARAN');
-          buffer.writeln('==========================================');
-
-          // Format each payment method with alignment
-          int totalPaid = 0;
-          for (final payment in orderDetail.paymentMethods) {
-            final methodName = payment.method.isNotEmpty
-                ? payment.method
-                : 'Unknown';
-            final amount = payment.amount;
-            totalPaid += amount;
-
-            // Use ReceiptFormatter.formatCurrency for consistent formatting
-            final amountStr = ReceiptFormatter.formatCurrency(
-              amount.toDouble(),
-            );
-
-            // Left-right align: method name on left, Rp amount on right
-            final leftPart = methodName;
-            final rightPart = 'Rp $amountStr';
-            final totalLen = leftPart.length + rightPart.length;
-            final spaces = ' ' * (42 - totalLen).clamp(1, 42);
-
-            buffer.writeln('$leftPart$spaces$rightPart');
-            debugPrint('   💰 $methodName: Rp $amountStr');
-
-            // If CASH payment, show tendered amount and change
-            if (methodName.toUpperCase().contains('CASH') ||
-                methodName.toUpperCase().contains('TUNAI')) {
-              if (payment.tenderedAmount != null &&
-                  payment.tenderedAmount! > 0) {
-                final tenderedStr = ReceiptFormatter.formatCurrency(
-                  payment.tenderedAmount!.toDouble(),
-                );
-                buffer.writeln('  Uang Diterima    : Rp $tenderedStr');
-                debugPrint('      Uang diterima: Rp $tenderedStr');
-              }
-
-              if (payment.changeAmount != null && payment.changeAmount! > 0) {
-                final changeStr = ReceiptFormatter.formatCurrency(
-                  payment.changeAmount!.toDouble(),
-                );
-                buffer.writeln('  Uang Kembalian   : Rp $changeStr');
-                debugPrint('      Uang kembalian: Rp $changeStr');
-              }
-            }
-          }
-
-          buffer.writeln('==========================================');
-          buffer.writeln('');
-          buffer.writeln('✅ PEMBAYARAN BERHASIL');
-          buffer.writeln('');
-          buffer.writeln('Terima kasih atas pesanan Anda');
-          buffer.writeln('Selamat menikmati');
-          buffer.writeln('');
-          buffer.writeln('==========================================');
-          buffer.writeln('');
-
-          receiptText = buffer.toString();
-        } else {
-          // No payment methods - order belum dibayar/ditutup
-          debugPrint('⚠️ No payment methods - order not closed yet');
-          final buffer = StringBuffer(receiptText);
-          buffer.writeln('');
-          buffer.writeln('==========================================');
-          buffer.writeln('⚠️  STATUS: BELUM DITUTUP');
-          buffer.writeln('==========================================');
-          buffer.writeln('');
-          receiptText = buffer.toString();
-        }
+        serviceCharge = recalculatedSc;
       }
 
-      return receiptText;
-    } catch (e) {
-      debugPrint('❌ Error formatting bill: $e');
-      // Fallback to simple format if error
-      return _formatBillSimple(orderDetail, billType);
+      if (taxRate > 0) {
+        final baseForTax = baseAfterDiscount + serviceCharge;
+        final recalculatedTax = baseForTax * (taxRate / 100);
+        debugPrint(
+          '🖨️ [BILL TAX RECALC] Original: $tax, Rate: $taxRate%, Base before: $subtotal, Base after discount: $baseAfterDiscount, SC: $serviceCharge, Base for tax: $baseForTax, Recalculated: $recalculatedTax',
+        );
+        tax = recalculatedTax;
+      }
     }
-  }
 
-  /// Simple bill format as fallback (if ReceiptFormatter fails)
-  String _formatBillSimple(OrderDetail orderDetail, String billType) {
-    final buffer = StringBuffer();
-    final currencyFormat = NumberFormat.currency(
-      locale: 'id_ID',
-      symbol: 'Rp ',
-      decimalDigits: 0,
+    // Calculate final total with recalculated values (LOCAL CALCULATION)
+    final calculatedGrandTotal = subtotal - discount + tax + serviceCharge;
+
+    // Get store details and order info
+    final finalStoreName = storeName.isEmpty
+        ? (orderDetail.storeName ?? '')
+        : storeName;
+    final finalStoreAddress = storeAddress ?? '';
+    final finalStorePhone = storePhone ?? '';
+    final finalLogoUrl = logoUrl ?? '';
+    String orderMethod = orderDetail.orderMethod ?? 'DINE_IN';
+    String tableNumber = orderDetail.tableNumber ?? '';
+    String customerName = orderDetail.customerName ?? '';
+    String customerPhone = orderDetail.customerPhone ?? '';
+
+    // Get payment info (tendered amount and change) from first payment method
+    double tenderedAmount = calculatedGrandTotal;
+    double changeAmount = 0;
+    String paymentMethodName = 'Cash';
+
+    debugPrint(
+      '🖨️ [BILL DEBUG] paymentMethods count: ${orderDetail.paymentMethods.length}',
     );
 
-    // Header
-    buffer.writeln('==============================');
-    if (billType.toLowerCase() == 'open') {
-      buffer.writeln('        OPEN BILL');
-    } else {
-      buffer.writeln('        CLOSE BILL');
-    }
-    buffer.writeln('==============================');
+    if (orderDetail.paymentMethods.isNotEmpty) {
+      final firstPayment = orderDetail.paymentMethods.first;
+      paymentMethodName = firstPayment.method;
 
-    // Store & order info
-    buffer.writeln('Toko   : ${orderDetail.storeName}');
-    buffer.writeln('Order  : ${orderDetail.orderNumber}');
-    buffer.writeln('Meja   : ${orderDetail.tableNumber}');
-    buffer.writeln('Waktu  : ${orderDetail.createdAt.substring(0, 19)}');
-    buffer.writeln('Customer: ${orderDetail.customerName}');
-    buffer.writeln('');
+      debugPrint(
+        '🖨️ [BILL DEBUG] First payment method: ${firstPayment.method}, tenderedAmount: ${firstPayment.tenderedAmount}, changeAmount: ${firstPayment.changeAmount}',
+      );
 
-    // Items section
-    buffer.writeln('DAFTAR ITEM:');
-    buffer.writeln('------------------------------');
-
-    for (final item in orderDetail.items) {
-      final productName = item.productName;
-      final qty = item.quantity;
-      final unitPrice = item.unitPrice;
-      final totalPrice = item.totalPrice;
-
-      final qtyStr = qty.toString();
-      final unitStr = currencyFormat.format(unitPrice).replaceAll(' ', '');
-      final totalStr = currencyFormat.format(totalPrice).replaceAll(' ', '');
-
-      buffer.writeln('$qtyStr x $productName');
-
-      final priceLine = '$unitStr x $qtyStr = $totalStr';
-      if (priceLine.length <= 30) {
-        final spaces = ' ' * (30 - priceLine.length);
-        buffer.writeln('$spaces$priceLine');
-      } else {
-        buffer.writeln(priceLine);
+      if (firstPayment.tenderedAmount != null) {
+        tenderedAmount = firstPayment.tenderedAmount!.toDouble();
       }
-      buffer.writeln('');
-    }
-
-    buffer.writeln('------------------------------');
-
-    // Totals section
-    buffer.writeln('TOTAL ITEM : ${orderDetail.items.length}');
-    buffer.writeln('');
-
-    final baseStr = currencyFormat.format(orderDetail.baseAmount);
-    buffer.writeln('Subtotal  : $baseStr');
-
-    if (orderDetail.discountAmount > 0) {
-      final discStr = currencyFormat.format(orderDetail.discountAmount);
-      buffer.writeln('Diskon    : -$discStr');
-    }
-
-    if (orderDetail.taxAmount > 0) {
-      final taxStr = currencyFormat.format(orderDetail.taxAmount);
-      buffer.writeln('PB1 (10%) : $taxStr');
-    }
-
-    if (orderDetail.adjustmentAmount != 0) {
-      final adjStr = currencyFormat.format(orderDetail.adjustmentAmount.abs());
-      if (orderDetail.adjustmentAmount > 0) {
-        buffer.writeln('Adjustment: +$adjStr');
-      } else {
-        buffer.writeln('Adjustment: -$adjStr');
+      if (firstPayment.changeAmount != null) {
+        changeAmount = firstPayment.changeAmount!.toDouble();
       }
     }
 
-    buffer.writeln('');
-    buffer.writeln('==============================');
+    debugPrint(
+      '🖨️ [BILL DEBUG] Final values - paymentMethod: $paymentMethodName, tendered: $tenderedAmount, change: $changeAmount',
+    );
 
-    final totalStr = currencyFormat.format(orderDetail.totalAmount);
-    buffer.writeln('TOTAL     : $totalStr');
+    debugPrint(
+      '🖨️ [BILL DEBUG] Final values - paymentMethod: $paymentMethodName, tendered: $tenderedAmount, change: $changeAmount',
+    );
 
-    buffer.writeln('==============================');
-
-    if (billType.toLowerCase() == 'close') {
-      buffer.writeln('');
-      buffer.writeln('PEMBAYARAN:');
-      buffer.writeln('------------------------------');
-
-      if (orderDetail.paymentMethods.isNotEmpty) {
-        for (final payment in orderDetail.paymentMethods) {
-          final methodName = payment.method;
-          final amount = payment.amount;
-          final amountStr = currencyFormat.format(amount);
-          buffer.writeln('$methodName   : $amountStr');
-        }
-      } else {
-        buffer.writeln('Belum ada pembayaran');
-      }
-
-      buffer.writeln('');
-      buffer.writeln('Status   : CLOSED');
-      buffer.writeln('==============================');
-    } else {
-      buffer.writeln('');
-      buffer.writeln('Status   : OPEN');
-      buffer.writeln('==============================');
-    }
-
-    buffer.writeln('');
-    buffer.writeln('Terima kasih atas pesanan Anda');
-    buffer.writeln('');
-    buffer.writeln('');
-
-    return buffer.toString();
+    // Format using ReceiptFormatter with payment receipt format
+    // This includes logo, address, phone, payment method, tendered/change fields
+    debugPrint(
+      '🖨️ [BILL FORMAT] Calling formatPaymentReceipt with: method=$paymentMethodName, tendered=$tenderedAmount, change=$changeAmount',
+    );
+    return ReceiptFormatter.formatPaymentReceipt(
+      orderId: orderDetail.orderNumber,
+      paymentTime: DateTime.parse(orderDetail.createdAt),
+      totalAmount: calculatedGrandTotal,
+      paymentMethod: paymentMethodName,
+      storeName: finalStoreName,
+      storeAddress: finalStoreAddress,
+      storePhone: finalStorePhone,
+      logoUrl: finalLogoUrl,
+      orderMethod: orderMethod,
+      tableNumber: tableNumber,
+      customerName: customerName,
+      customerPhone: customerPhone,
+      items: cartItems,
+      subtotal: subtotal,
+      discount: discount,
+      serviceCharge: serviceCharge,
+      tax: tax,
+      tenderedAmount: tenderedAmount,
+      changeAmount: changeAmount,
+    );
   }
-
-  // ---------------------------------------------------------------------------
-  // Build
-  // ---------------------------------------------------------------------------
 
   @override
   Widget build(BuildContext context) {
