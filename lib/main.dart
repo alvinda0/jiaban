@@ -56,7 +56,21 @@ void main() async {
   // Enable wakelock to keep screen on
   await WakelockPlus.enable();
 
+  // Clear problematic image cache on startup
+  _clearImageCacheOnStartup();
+
   runApp(MyApp(cacheService: cacheService));
+}
+
+/// Clear cached network images to prevent file operation errors
+Future<void> _clearImageCacheOnStartup() async {
+  try {
+    // This helps recover from corrupted cache state
+    imageCache.clearLiveImages();
+    debugPrint('✅ Image cache cleared on startup');
+  } catch (e) {
+    debugPrint('⚠️ Error clearing image cache: $e');
+  }
 }
 
 class MyApp extends StatefulWidget {

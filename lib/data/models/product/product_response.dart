@@ -13,8 +13,8 @@ class ProductResponse {
     return ProductResponse(
       success: json['success'] ?? false,
       message: json['message'] ?? '',
-      data: json['data'] != null 
-          ? (json['data'] as List).map((e) => Product.fromJson(e)).toList() 
+      data: json['data'] != null
+          ? (json['data'] as List).map((e) => Product.fromJson(e)).toList()
           : [],
     );
   }
@@ -64,6 +64,23 @@ class Product {
   });
 
   factory Product.fromJson(Map<String, dynamic> json) {
+    // Parse variants first
+    final variants = json['variants'] != null
+        ? (json['variants'] as List)
+              .map((e) => VariantGroup.fromJson(e))
+              .toList()
+        : <VariantGroup>[];
+
+    // Remove duplicate variant groups by ID
+    final uniqueVariants = <VariantGroup>[];
+    final seenIds = <String>{};
+    for (final variant in variants) {
+      if (!seenIds.contains(variant.id)) {
+        uniqueVariants.add(variant);
+        seenIds.add(variant.id);
+      }
+    }
+
     return Product(
       id: json['id'] ?? '',
       storeId: json['store_id'] ?? '',
@@ -83,9 +100,7 @@ class Product {
       createdAt: json['created_at'] ?? '',
       updatedAt: json['updated_at'] ?? '',
       categoryName: json['category_name'] ?? '',
-      variants: json['variants'] != null 
-          ? (json['variants'] as List).map((e) => VariantGroup.fromJson(e)).toList()
-          : [],
+      variants: uniqueVariants,
     );
   }
 
@@ -136,6 +151,23 @@ class VariantGroup {
   });
 
   factory VariantGroup.fromJson(Map<String, dynamic> json) {
+    // Parse options first
+    final options = json['options'] != null
+        ? (json['options'] as List)
+              .map((e) => VariantOption.fromJson(e))
+              .toList()
+        : <VariantOption>[];
+
+    // Remove duplicate options by name (handles case where API returns same option with different IDs)
+    final uniqueOptions = <VariantOption>[];
+    final seenNames = <String>{};
+    for (final option in options) {
+      if (!seenNames.contains(option.name)) {
+        uniqueOptions.add(option);
+        seenNames.add(option.name);
+      }
+    }
+
     return VariantGroup(
       id: json['id'] ?? '',
       productId: json['product_id'] ?? '',
@@ -146,9 +178,7 @@ class VariantGroup {
       sortOrder: Product._parseInt(json['sort_order']),
       createdAt: json['created_at'] ?? '',
       updatedAt: json['updated_at'] ?? '',
-      options: json['options'] != null
-          ? (json['options'] as List).map((e) => VariantOption.fromJson(e)).toList()
-          : [],
+      options: uniqueOptions,
     );
   }
 }

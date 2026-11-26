@@ -33,21 +33,25 @@ class OptimizedProductImage extends StatelessWidget {
       height: height,
       fit: fit,
       cacheManager: _getCacheManager(),
-      
+
       // Placeholder: instant color + progress
       placeholder: (context, url) => _buildShimmerPlaceholder(),
-      
+
       // Error fallback
-      errorWidget: (context, url, error) => _buildPlaceholder(),
-      
+      errorWidget: (context, url, error) {
+        // Log error silently, don't show it to user
+        debugPrint('⚠️ Image cache error for $imageUrl: $error');
+        return _buildPlaceholder();
+      },
+
       // Fade-in animation
       fadeInDuration: const Duration(milliseconds: 300),
       fadeOutDuration: const Duration(milliseconds: 200),
-      
+
       // Build image dengan callback
       imageBuilder: (context, imageProvider) {
         onImageLoaded?.call();
-        
+
         // Optional: Hero animation
         if (heroTag != null) {
           return Hero(
@@ -60,7 +64,7 @@ class OptimizedProductImage extends StatelessWidget {
             ),
           );
         }
-        
+
         return Image(
           image: imageProvider,
           fit: fit,

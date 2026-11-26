@@ -110,26 +110,16 @@ class _CategoryProductsOrderPageState extends State<CategoryProductsOrderPage>
     int quantity = 1; // Add quantity state
 
     // Filter out duplicate variant groups (keep only first occurrence)
-    final uniqueVariants = product.variants.fold<List<VariantGroup>>([], (
-      uniqueGroups,
-      group,
-    ) {
-      // Check if this group already exists (by name and options)
-      final isDuplicate = uniqueGroups.any((g) {
-        if (g.name != group.name) return false;
-        // Also check if options are identical
-        if (g.options.length != group.options.length) return false;
-        // Compare option names
-        return g.options
-            .map((o) => o.name)
-            .toSet()
-            .containsAll(group.options.map((o) => o.name));
-      });
-      if (!isDuplicate) {
-        uniqueGroups.add(group);
-      }
-      return uniqueGroups;
-    });
+    final uniqueVariants = product.variants
+        .fold<Map<String, VariantGroup>>({}, (uniqueGroups, group) {
+          // Use group ID as key to automatically deduplicate
+          if (!uniqueGroups.containsKey(group.id)) {
+            uniqueGroups[group.id] = group;
+          }
+          return uniqueGroups;
+        })
+        .values
+        .toList();
 
     // Initialize with default selections (using unique variants only)
     for (var group in uniqueVariants) {
@@ -146,16 +136,16 @@ class _CategoryProductsOrderPageState extends State<CategoryProductsOrderPage>
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) {
           // Filter out duplicate variant groups (keep only first occurrence)
-          final uniqueVariants = product.variants.fold<List<VariantGroup>>([], (
-            uniqueGroups,
-            group,
-          ) {
-            final isDuplicate = uniqueGroups.any((g) => g.name == group.name);
-            if (!isDuplicate) {
-              uniqueGroups.add(group);
-            }
-            return uniqueGroups;
-          });
+          final uniqueVariants = product.variants
+              .fold<Map<String, VariantGroup>>({}, (uniqueGroups, group) {
+                // Use group ID as key to automatically deduplicate
+                if (!uniqueGroups.containsKey(group.id)) {
+                  uniqueGroups[group.id] = group;
+                }
+                return uniqueGroups;
+              })
+              .values
+              .toList();
 
           // Calculate total price with variant adjustments (using unique variants only)
           num totalPrice = product.basePrice;
@@ -211,29 +201,18 @@ class _CategoryProductsOrderPageState extends State<CategoryProductsOrderPage>
                         children: [
                           // Filter out duplicate variant groups (keep only first occurrence)
                           ...product.variants
-                              .fold<List<VariantGroup>>([], (
+                              .fold<Map<String, VariantGroup>>({}, (
                                 uniqueGroups,
                                 group,
                               ) {
-                                // Check if this group already exists (by name and options)
-                                final isDuplicate = uniqueGroups.any((g) {
-                                  if (g.name != group.name) return false;
-                                  // Also check if options are identical
-                                  if (g.options.length != group.options.length)
-                                    return false;
-                                  // Compare option names
-                                  return g.options
-                                      .map((o) => o.name)
-                                      .toSet()
-                                      .containsAll(
-                                        group.options.map((o) => o.name),
-                                      );
-                                });
-                                if (!isDuplicate) {
-                                  uniqueGroups.add(group);
+                                // Use group ID as key to automatically deduplicate
+                                if (!uniqueGroups.containsKey(group.id)) {
+                                  uniqueGroups[group.id] = group;
                                 }
                                 return uniqueGroups;
                               })
+                              .values
+                              .toList()
                               .map((group) {
                                 return Padding(
                                   padding: const EdgeInsets.only(bottom: 16),
@@ -251,18 +230,22 @@ class _CategoryProductsOrderPageState extends State<CategoryProductsOrderPage>
                                       ),
                                       const SizedBox(height: 8),
                                       ...group.options
-                                          .fold<List<VariantOption>>([], (
-                                            uniqueOptions,
-                                            option,
-                                          ) {
-                                            // Check if this option ID already exists
-                                            final isDuplicate = uniqueOptions
-                                                .any((o) => o.id == option.id);
-                                            if (!isDuplicate) {
-                                              uniqueOptions.add(option);
-                                            }
-                                            return uniqueOptions;
-                                          })
+                                          .fold<Map<String, VariantOption>>(
+                                            {},
+                                            (uniqueOptions, option) {
+                                              // Use option name as key to deduplicate by name
+                                              // This handles cases where API returns same option with different IDs
+                                              final key = option.name;
+                                              if (!uniqueOptions.containsKey(
+                                                key,
+                                              )) {
+                                                uniqueOptions[key] = option;
+                                              }
+                                              return uniqueOptions;
+                                            },
+                                          )
+                                          .values
+                                          .toList()
                                           .map((option) {
                                             final isSelected =
                                                 selectedVariants[group.id] ==
