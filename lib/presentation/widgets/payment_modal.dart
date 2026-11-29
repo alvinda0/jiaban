@@ -248,8 +248,11 @@ class _PaymentModalState extends State<PaymentModal> {
   bool get _isCash => _method?.isCash ?? false;
   bool get _isFree => _method?.isFree ?? false;
 
-  /// Nominal yang harus dibayar (0 jika complimentary).
+  /// Nominal yang ditampilkan di button (0 jika complimentary).
   double get _payable => _isFree ? 0 : _total;
+
+  /// Nominal yang dikirim ke API (selalu total, bahkan untuk complimentary).
+  double get _amountToSend => _total;
 
   /// Cash: dari input. Non-tunai: nominal pas.
   double get _received => _isCash
@@ -1184,25 +1187,26 @@ class _PaymentModalState extends State<PaymentModal> {
                       try {
                         // Log values BEFORE sending
                         debugPrint(
-                          '🔵 [PAYMENT BUTTON CLICKED] _total: $_total, _payable: $_payable, _appliedPromoDiscount: $_appliedPromoDiscount, _appliedPromoCode: $_appliedPromoCode',
+                          '🔵 [PAYMENT BUTTON CLICKED] _total: $_total, _payable: $_payable, _amountToSend: $_amountToSend, _appliedPromoDiscount: $_appliedPromoDiscount, _appliedPromoCode: $_appliedPromoCode',
                         );
 
                         // Call onPay and WAIT for it to complete
+                        // Send _amountToSend (actual amount) instead of _payable (display amount)
                         await widget.onPay?.call(
                           _method!,
                           _received,
                           _appliedPromoCode,
-                          _payable,
+                          _amountToSend,
                         );
 
                         debugPrint(
-                          '✅ [PAYMENT SENT] Sent _payable: $_payable to API',
+                          '✅ [PAYMENT SENT] Sent _amountToSend: $_amountToSend to API',
                         );
 
                         // Only trigger success callback after onPay succeeds
                         widget.onPaymentSuccess?.call(
                           _method!,
-                          _payable,
+                          _amountToSend,
                           _received,
                           _change,
                         );
@@ -1224,7 +1228,7 @@ class _PaymentModalState extends State<PaymentModal> {
                 ),
               ),
               child: Text(
-                'Bayar ${formatRp(_payable)}',
+                'Bayar ${formatRp(_amountToSend)}',
                 style: const TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,

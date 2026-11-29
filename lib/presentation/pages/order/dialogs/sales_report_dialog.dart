@@ -540,10 +540,10 @@ class _SalesReportDialogState extends State<SalesReportDialog> {
 
       final timeFrom =
           '${_timeFrom.hour.toString().padLeft(2, '0')}:'
-          '${_timeFrom.minute.toString().padLeft(2, '0')}:00';
+          '${_timeFrom.minute.toString().padLeft(2, '0')}';
       final timeTo =
           '${_timeTo.hour.toString().padLeft(2, '0')}:'
-          '${_timeTo.minute.toString().padLeft(2, '0')}:59';
+          '${_timeTo.minute.toString().padLeft(2, '0')}';
 
       final report = await _salesRepository.getSalesReport(
         dateFrom: dateFrom,
@@ -746,6 +746,72 @@ class _SalesReportDialogState extends State<SalesReportDialog> {
                       ),
                     ],
                   ),
+                  if (summary.totalComplimentaryAmount > 0) ...[
+                    const Divider(height: 24),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.card_giftcard,
+                              color: Colors.orange[700],
+                              size: 20,
+                            ),
+                            const SizedBox(width: 8),
+                            const Text(
+                              'Complimentary',
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ),
+                        Text(
+                          '- ${_currencyFormat.format(summary.totalComplimentaryAmount)}',
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.orange[700],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const Divider(height: 24),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.check_circle,
+                              color: Colors.blue[700],
+                              size: 20,
+                            ),
+                            const SizedBox(width: 8),
+                            const Text(
+                              'Total Setelah Complimentary',
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ),
+                        Text(
+                          _currencyFormat.format(
+                            summary.totalGrandTotalAfterComplimentary,
+                          ),
+                          style: TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.blue[700],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -1434,16 +1500,15 @@ class _SalesReportDialogState extends State<SalesReportDialog> {
       }
 
       reportText.writeln('');
+      reportText.writeln(
+        _buildLeftRight(
+          'Grand Total',
+          _currencyFormat.format(_reportData!.summary.totalGrandTotal),
+          width: 42,
+        ),
+      );
 
       if (complimentaryAmount > 0) {
-        final totalBefore = totalPaymentAmount + complimentaryAmount;
-        reportText.writeln(
-          _buildLeftRight(
-            'Total Pembayaran',
-            _currencyFormat.format(totalBefore),
-            width: 42,
-          ),
-        );
         reportText.writeln(
           _buildLeftRight(
             '- Complimentary',
@@ -1454,16 +1519,10 @@ class _SalesReportDialogState extends State<SalesReportDialog> {
         reportText.writeln('');
         reportText.writeln(
           _buildLeftRight(
-            'Total Diterima',
-            _currencyFormat.format(totalPaymentAmount),
-            width: 42,
-          ),
-        );
-      } else {
-        reportText.writeln(
-          _buildLeftRight(
-            'Total Pembayaran',
-            _currencyFormat.format(totalPaymentAmount),
+            'Total Setelah Complimentary',
+            _currencyFormat.format(
+              _reportData!.summary.totalGrandTotalAfterComplimentary,
+            ),
             width: 42,
           ),
         );

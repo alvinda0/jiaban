@@ -34,19 +34,23 @@ class SalesReportModel {
     return SalesReportModel(
       period: SalesReportPeriod.fromJson(json['period'] ?? {}),
       summary: SalesReportSummary.fromJson(json['summary'] ?? {}),
-      products: (json['products'] as List<dynamic>?)
+      products:
+          (json['products'] as List<dynamic>?)
               ?.map((e) => SalesProductItem.fromJson(e))
               .toList() ??
           [],
-      discounts: (json['discounts'] as List<dynamic>?)
+      discounts:
+          (json['discounts'] as List<dynamic>?)
               ?.map((e) => SalesDiscountItem.fromJson(e))
               .toList() ??
           [],
-      taxes: (json['taxes'] as List<dynamic>?)
+      taxes:
+          (json['taxes'] as List<dynamic>?)
               ?.map((e) => SalesTaxItem.fromJson(e))
               .toList() ??
           [],
-      paymentMethods: (json['payment_methods'] as List<dynamic>?)
+      paymentMethods:
+          (json['payment_methods'] as List<dynamic>?)
               ?.map((e) => SalesPaymentMethodItem.fromJson(e))
               .toList() ??
           [],
@@ -86,6 +90,8 @@ class SalesReportSummary {
   final int totalRounding;
   final int totalGrandTotal;
   final int avgOrderValue;
+  final int totalGrandTotalAfterComplimentary;
+  final int totalComplimentaryAmount;
 
   SalesReportSummary({
     required this.totalOrders,
@@ -96,6 +102,8 @@ class SalesReportSummary {
     required this.totalRounding,
     required this.totalGrandTotal,
     required this.avgOrderValue,
+    required this.totalGrandTotalAfterComplimentary,
+    required this.totalComplimentaryAmount,
   });
 
   factory SalesReportSummary.fromJson(Map<String, dynamic> json) {
@@ -108,12 +116,16 @@ class SalesReportSummary {
       totalRounding: _parseIntValue(json['total_rounding']),
       totalGrandTotal: _parseIntValue(json['total_grand_total']),
       avgOrderValue: _parseIntValue(json['avg_order_value']),
+      totalGrandTotalAfterComplimentary: _parseIntValue(
+        json['total_grand_total_after_complimentary'],
+      ),
+      totalComplimentaryAmount: _parseIntValue(json['total_complimentary']),
     );
   }
 }
 
 class SalesProductItem {
-  final String? productId;  // Changed from int? to String? (UUID)
+  final String? productId; // Changed from int? to String? (UUID)
   final String productName;
   final int totalQty;
   final int unitPrice;
@@ -131,7 +143,7 @@ class SalesProductItem {
 
   factory SalesProductItem.fromJson(Map<String, dynamic> json) {
     return SalesProductItem(
-      productId: json['product_id']?.toString(),  // Convert to String
+      productId: json['product_id']?.toString(), // Convert to String
       productName: json['product_name'] ?? '',
       totalQty: _parseIntValue(json['total_qty']),
       unitPrice: _parseIntValue(json['unit_price']),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+
 import '../../../../data/models/order/order_response.dart';
 import '../utils/order_helpers.dart';
 
@@ -264,6 +265,23 @@ class OrdersDataTable extends StatelessWidget {
           onPressed: () => onDetail(order.id),
         ),
         const SizedBox(width: 4),
+        if (canProcess)
+          _actionButton(
+            label: 'Proses',
+            color: Colors.blue[600]!,
+            onPressed: isProcessing ? null : () => onProcess(order.id),
+            child: isProcessing
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                    ),
+                  )
+                : null,
+          ),
+        const SizedBox(width: 4),
         // Show "Item" button for unpaid orders to edit items
         if (!hasPaidPayment)
           _actionButton(
@@ -302,23 +320,6 @@ class OrdersDataTable extends StatelessWidget {
             label: 'Meja',
             color: Colors.teal[600]!,
             onPressed: () => onTransfer(order.id, order.tableNumber),
-          ),
-        const SizedBox(width: 4),
-        if (canProcess)
-          _actionButton(
-            label: 'Proses',
-            color: Colors.blue[600]!,
-            onPressed: isProcessing ? null : () => onProcess(order.id),
-            child: isProcessing
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                    ),
-                  )
-                : null,
           ),
         const SizedBox(width: 4),
         // Cancel order button - only for Captain and unpaid orders
