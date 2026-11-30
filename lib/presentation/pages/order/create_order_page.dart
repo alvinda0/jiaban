@@ -121,53 +121,12 @@ class _CreateOrderPageState extends State<CreateOrderPage> {
   Future<void> _loadTables() async {
     setState(() => _isLoadingTables = true);
     try {
-      final cacheService = context.read<CacheService>();
-
-      // Try cache first
-      final cached = await cacheService.getCachedTables();
-      if (cached != null) {
-        debugPrint('✅ Using cached tables (instant load)');
-        final cachedList = jsonDecode(cached) as List;
-        final tables = cachedList.map((item) {
-          return QrCodeModel.fromJson(item as Map<String, dynamic>);
-        }).toList();
-
-        if (mounted) {
-          setState(() {
-            _tables = tables;
-            _filteredTables = tables;
-            _isLoadingTables = false;
-          });
-        }
-
-        debugPrint('✅ Loaded ${tables.length} tables from cache');
-
-        // Background refresh
-        _refreshTablesInBackground(cacheService);
-        return;
-      }
-
-      // No cache - fetch from API
-      debugPrint('📡 No cache found, fetching tables from API...');
+      // Fetch directly from API without cache
+      debugPrint('📡 Fetching tables from API (no cache)...');
       final qrCodeRepository = context.read<QrCodeRepository>();
       final response = await qrCodeRepository.getQrCodes(page: 1, limit: 100);
 
-      // Convert to JSON-serializable format
-      final tablesJson = response.qrcodes.map((table) {
-        return {
-          'id': table.id,
-          'store_id': table.storeId,
-          'table_number': table.tableNumber,
-          'code': table.code,
-          'type': table.type,
-          'service_type': table.serviceType,
-          'menu_url': table.menuUrl,
-          'expires_at': table.expiresAt?.toIso8601String(),
-          'is_active': table.isActive,
-        };
-      }).toList();
-
-      await cacheService.cacheTables(jsonEncode(tablesJson));
+      debugPrint('📊 Total tables from API: ${response.qrcodes.length}');
 
       if (mounted) {
         setState(() {
@@ -177,7 +136,7 @@ class _CreateOrderPageState extends State<CreateOrderPage> {
         });
       }
 
-      debugPrint('✅ Loaded ${_tables.length} tables');
+      debugPrint('✅ Loaded ${_tables.length} tables (fresh from API)');
       for (var table in _tables.take(5)) {
         debugPrint('   - ${table.tableNumber}');
       }
@@ -186,31 +145,6 @@ class _CreateOrderPageState extends State<CreateOrderPage> {
         setState(() => _isLoadingTables = false);
       }
       debugPrint('❌ Failed to load tables: $e');
-
-      // Fallback to stale cache if available
-      try {
-        final cacheService = context.read<CacheService>();
-        final cachedFallback = await cacheService.getCachedTables(
-          maxAge: Duration(days: 7),
-        );
-        if (cachedFallback != null) {
-          debugPrint('⚠️ Using stale cached tables as fallback');
-          final cachedList = jsonDecode(cachedFallback) as List;
-          final tables = cachedList.map((item) {
-            return QrCodeModel.fromJson(item as Map<String, dynamic>);
-          }).toList();
-
-          if (mounted) {
-            setState(() {
-              _tables = tables;
-              _filteredTables = tables;
-            });
-          }
-          return;
-        }
-      } catch (e) {
-        debugPrint('⚠️ Fallback cache failed: $e');
-      }
 
       if (mounted) {
         String errorMessage = 'Gagal memuat data meja';
@@ -232,128 +166,28 @@ class _CreateOrderPageState extends State<CreateOrderPage> {
     }
   }
 
-  void _refreshTablesInBackground(CacheService cacheService) {
-    Future.delayed(const Duration(seconds: 1), () async {
-      try {
-        final qrCodeRepository = context.read<QrCodeRepository>();
-        final response = await qrCodeRepository.getQrCodes(page: 1, limit: 100);
-
-        final tablesJson = response.qrcodes.map((table) {
-          return {
-            'id': table.id,
-            'store_id': table.storeId,
-            'table_number': table.tableNumber,
-            'code': table.code,
-            'type': table.type,
-            'service_type': table.serviceType,
-            'menu_url': table.menuUrl,
-            'expires_at': table.expiresAt?.toIso8601String(),
-            'is_active': table.isActive,
-          };
-        }).toList();
-
-        await cacheService.cacheTables(jsonEncode(tablesJson));
-
-        if (mounted) {
-          setState(() {
-            _tables = response.qrcodes;
-            _filteredTables = response.qrcodes;
-          });
-        }
-
-        debugPrint('✅ Tables background refresh completed');
-      } catch (e) {
-        debugPrint('⚠️ Tables background refresh failed: $e');
-      }
-    });
-  }
-
   Future<void> _loadVouchers() async {
     setState(() => _isLoadingVouchers = true);
     try {
-      final cacheService = context.read<CacheService>();
-
-      // Try cache first
-      final cached = await cacheService.getCachedPromos();
-      if (cached != null) {
-        debugPrint('✅ Using cached promos (instant load)');
-        final cachedList = jsonDecode(cached) as List;
-
-        // Filter only active and valid vouchers
-        final now = DateTime.now();
-        final activeVouchers = cachedList
-            .where((item) {
-              final v = VoucherModel.fromJson(item as Map<String, dynamic>);
-              if (v.isActive == 0) return false;
-
-              try {
-                final validFrom = DateTime.parse(v.validFrom);
-                final validUntil = DateTime.parse(v.validUntil);
-                return now.isAfter(validFrom) && now.isBefore(validUntil);
-              } catch (e) {
-                return false;
-              }
-            })
-            .map((item) => VoucherModel.fromJson(item as Map<String, dynamic>))
-            .toList();
-
-        if (mounted) {
-          setState(() {
-            _vouchers = activeVouchers;
-            _isLoadingVouchers = false;
-          });
-        }
-
-        debugPrint(
-          '✅ Loaded ${activeVouchers.length} active promos from cache',
-        );
-
-        // Background refresh
-        _refreshPromosInBackground(cacheService);
-        return;
-      }
-
-      // No cache - fetch from API
-      debugPrint('📡 No cache found, fetching promos from API...');
+      // Fetch directly from API without cache
+      debugPrint('📡 Fetching promos from API (no cache)...');
       final voucherRepository = context.read<VoucherRepository>();
       final vouchers = await voucherRepository.getVouchers();
 
-      // Convert to JSON-serializable format
-      final promosJson = vouchers.map((v) {
-        return {
-          'id': v.id,
-          'code': v.code,
-          'name': v.name,
-          'description': v.description,
-          'type': v.type,
-          'discount_type': v.discountType,
-          'discount_value': v.discountValue,
-          'bundle_product_id': v.bundleProductId,
-          'bundle_qty': v.bundleQty,
-          'bundle_price': v.bundlePrice,
-          'min_purchase': v.minPurchase,
-          'max_discount': v.maxDiscount,
-          'usage_limit': v.usageLimit,
-          'usage_count': v.usageCount,
-          'usage_per_user': v.usagePerUser,
-          'valid_from': v.validFrom,
-          'valid_until': v.validUntil,
-          'is_active': v.isActive,
-          'created_at': v.createdAt,
-        };
-      }).toList();
+      debugPrint('📊 Total vouchers from API: ${vouchers.length}');
+      for (var v in vouchers) {
+        debugPrint(
+          '   - ${v.code}: active=${v.isActive}, validFrom=${v.validFrom}, validUntil=${v.validUntil}',
+        );
+      }
 
-      await cacheService.cachePromos(jsonEncode(promosJson));
-
-      // Filter only active and valid vouchers
-      final now = DateTime.now();
+      // Filter only active vouchers (remove strict date validation)
       final activeVouchers = vouchers.where((v) {
-        if (v.isActive == 0) return false;
-
-        final validFrom = DateTime.parse(v.validFrom);
-        final validUntil = DateTime.parse(v.validUntil);
-
-        return now.isAfter(validFrom) && now.isBefore(validUntil);
+        if (v.isActive == 0) {
+          debugPrint('   ⚠️ Skipping ${v.code} - inactive');
+          return false;
+        }
+        return true;
       }).toList();
 
       if (mounted) {
@@ -363,109 +197,33 @@ class _CreateOrderPageState extends State<CreateOrderPage> {
         });
       }
 
-      debugPrint('✅ Loaded ${activeVouchers.length} active vouchers');
+      debugPrint(
+        '✅ Loaded ${activeVouchers.length} active vouchers (fresh from API)',
+      );
     } catch (e) {
       if (mounted) {
         setState(() => _isLoadingVouchers = false);
       }
       debugPrint('❌ Failed to load vouchers: $e');
 
-      // Fallback to stale cache if available
-      try {
-        final cacheService = context.read<CacheService>();
-        final cachedFallback = await cacheService.getCachedPromos(
-          maxAge: Duration(days: 7),
-        );
-        if (cachedFallback != null) {
-          debugPrint('⚠️ Using stale cached promos as fallback');
-          final cachedList = jsonDecode(cachedFallback) as List;
+      if (mounted) {
+        String errorMessage = 'Gagal memuat kode promo';
+        final errorStr = e.toString();
 
-          final now = DateTime.now();
-          final activeVouchers = cachedList
-              .where((item) {
-                final v = VoucherModel.fromJson(item as Map<String, dynamic>);
-                if (v.isActive == 0) return false;
-
-                try {
-                  final validFrom = DateTime.parse(v.validFrom);
-                  final validUntil = DateTime.parse(v.validUntil);
-                  return now.isAfter(validFrom) && now.isBefore(validUntil);
-                } catch (e) {
-                  return false;
-                }
-              })
-              .map(
-                (item) => VoucherModel.fromJson(item as Map<String, dynamic>),
-              )
-              .toList();
-
-          if (mounted) {
-            setState(() {
-              _vouchers = activeVouchers;
-            });
+        if (errorStr.contains('Exception: ')) {
+          final parts = errorStr.split('Exception: ');
+          if (parts.length > 1) {
+            errorMessage = parts[1].trim();
           }
-          return;
+        } else {
+          errorMessage = errorStr;
         }
-      } catch (e) {
-        debugPrint('⚠️ Fallback promo cache failed: $e');
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(errorMessage), backgroundColor: Colors.red),
+        );
       }
     }
-  }
-
-  void _refreshPromosInBackground(CacheService cacheService) {
-    Future.delayed(const Duration(seconds: 1), () async {
-      try {
-        final voucherRepository = context.read<VoucherRepository>();
-        final vouchers = await voucherRepository.getVouchers();
-
-        final promosJson = vouchers.map((v) {
-          return {
-            'id': v.id,
-            'code': v.code,
-            'name': v.name,
-            'description': v.description,
-            'type': v.type,
-            'discount_type': v.discountType,
-            'discount_value': v.discountValue,
-            'bundle_product_id': v.bundleProductId,
-            'bundle_qty': v.bundleQty,
-            'bundle_price': v.bundlePrice,
-            'min_purchase': v.minPurchase,
-            'max_discount': v.maxDiscount,
-            'usage_limit': v.usageLimit,
-            'usage_count': v.usageCount,
-            'usage_per_user': v.usagePerUser,
-            'valid_from': v.validFrom,
-            'valid_until': v.validUntil,
-            'is_active': v.isActive,
-            'created_at': v.createdAt,
-          };
-        }).toList();
-
-        await cacheService.cachePromos(jsonEncode(promosJson));
-
-        // Filter and update UI
-        final now = DateTime.now();
-        final activeVouchers = vouchers.where((v) {
-          if (v.isActive == 0) return false;
-
-          final validFrom = DateTime.parse(v.validFrom);
-          final validUntil = DateTime.parse(v.validUntil);
-
-          return now.isAfter(validFrom) && now.isBefore(validUntil);
-        }).toList();
-
-        if (mounted) {
-          setState(() {
-            _vouchers = activeVouchers;
-          });
-        }
-
-        debugPrint('✅ Promos background refresh completed');
-      } catch (e) {
-        debugPrint('⚠️ Promos background refresh failed: $e');
-      }
-    });
   }
 
   void _removeOverlay() {

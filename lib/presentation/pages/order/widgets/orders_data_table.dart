@@ -83,25 +83,30 @@ class _OrdersDataTableState extends State<OrdersDataTable> {
       child: SingleChildScrollView(
         controller: _verticalScrollController,
         scrollDirection: Axis.vertical,
-        child: DataTable(
-          headingRowHeight: 40,
-          dataRowMinHeight: 50,
-          dataRowMaxHeight: 50,
-          columnSpacing: 16,
-          horizontalMargin: 16,
-          headingRowColor: WidgetStateProperty.all(Colors.grey[200]),
-          columns: [
-            if (widget.isMergeMode) _column('Pilih'),
-            _column('No. Pesanan'),
-            _column('Meja'),
-            _column('Customer'),
-            _column('Status Pesanan'),
-            _column('Status Masakan'),
-            _column('Metode Pembayaran'),
-            _column('Total'),
-            _column('Action'),
-          ],
-          rows: widget.orders.map((o) => _buildRow(o, currencyFormat)).toList(),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: DataTable(
+            headingRowHeight: 40,
+            dataRowMinHeight: 65,
+            dataRowMaxHeight: 65,
+            columnSpacing: 24,
+            horizontalMargin: 20,
+            headingRowColor: WidgetStateProperty.all(Colors.grey[200]),
+            columns: [
+              if (widget.isMergeMode) _column('Pilih'),
+              _column('No. Pesanan'),
+              _column('Meja'),
+              _column('Customer'),
+              _column('Status Pesanan'),
+              _column('Status Masakan'),
+              _column('Metode Pembayaran'),
+              _column('Total'),
+              _column('Action'),
+            ],
+            rows: widget.orders
+                .map((o) => _buildRow(o, currencyFormat))
+                .toList(),
+          ),
         ),
       ),
     );
@@ -250,109 +255,137 @@ class _OrdersDataTableState extends State<OrdersDataTable> {
 
     // If order is void, hide all action buttons except Detail (for viewing)
     if (isVoid) {
-      return Wrap(
-        spacing: 2,
-        children: [
-          _actionButton(
-            label: 'Detail',
-            color: Colors.grey[600]!,
-            onPressed: () => widget.onDetail(order.id),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(
-              color: Colors.grey[300],
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: const Text(
-              'VOID',
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w600,
-                color: Colors.grey,
+      return Scrollbar(
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _actionButton(
+                label: 'Detail',
+                color: Colors.grey[600]!,
+                onPressed: () => widget.onDetail(order.id),
               ),
-            ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Colors.grey[300],
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: const Text(
+                  'VOID',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.grey,
+                  ),
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       );
     }
 
-    return Wrap(
-      spacing: 2,
-      runSpacing: 2,
-      children: [
-        _actionButton(
-          label: 'Detail',
-          color: Colors.blue[600]!,
-          onPressed: () => widget.onDetail(order.id),
+    return Scrollbar(
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _actionButton(
+              label: 'Detail',
+              color: Colors.blue[600]!,
+              onPressed: () => widget.onDetail(order.id),
+            ),
+            const SizedBox(width: 6),
+            if (canProcess)
+              _actionButton(
+                label: 'Proses',
+                color: Colors.blue[600]!,
+                onPressed: isProcessing
+                    ? null
+                    : () => widget.onProcess(order.id),
+                child: isProcessing
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          valueColor: AlwaysStoppedAnimation<Color>(
+                            Colors.white,
+                          ),
+                        ),
+                      )
+                    : null,
+              ),
+            if (canProcess) const SizedBox(width: 6),
+            // Show "Item" button for unpaid orders to edit items
+            if (!hasPaidPayment)
+              _actionButton(
+                label: 'Item',
+                color: Colors.indigo[600]!,
+                onPressed: () => widget.onEditItems?.call(order.id),
+              ),
+            if (!hasPaidPayment) const SizedBox(width: 6),
+            if (!hasPaidPayment)
+              _actionButton(
+                label: 'Bayar',
+                color: Colors.green[600]!,
+                onPressed: () => widget.onPay(order.id),
+              ),
+            if (!hasPaidPayment) const SizedBox(width: 6),
+            if (hasPaidPayment && !isPaidStatus && widget.onComplete != null)
+              _actionButton(
+                label: 'Selesai',
+                color: Colors.orange[600]!,
+                onPressed: () => widget.onComplete!(order.id),
+              ),
+            if (hasPaidPayment && !isPaidStatus && widget.onComplete != null)
+              const SizedBox(width: 6),
+            // Show "Split Bill" button:
+            // - For unpaid orders: to create/edit split
+            // - For split orders: to view split details (even if paid)
+            if (showSplitButton)
+              _actionButton(
+                label: order.isSplit ? 'Split Bill' : 'Split',
+                color: Colors.purple[600]!,
+                onPressed: () => widget.onSplit!(order.id),
+              ),
+            if (showSplitButton) const SizedBox(width: 6),
+            // Hide "Meja" button if order is fully paid
+            if (!isPaidStatus)
+              _actionButton(
+                label: 'Meja',
+                color: Colors.teal[600]!,
+                onPressed: () => widget.onTransfer(order.id, order.tableNumber),
+              ),
+            if (!isPaidStatus) const SizedBox(width: 6),
+            // Cancel order button - only for Captain and unpaid orders
+            if (widget.isCaptain &&
+                !hasPaidPayment &&
+                widget.onCancelOrder != null)
+              _actionButton(
+                label: 'Batalkan',
+                color: Colors.red[600]!,
+                onPressed: () => widget.onCancelOrder!(order.id),
+              ),
+            if (widget.isCaptain &&
+                !hasPaidPayment &&
+                widget.onCancelOrder != null)
+              const SizedBox(width: 6),
+            // Print button - untuk print Open Bill atau Close Bill
+            // Hide print button if order is split AND already paid
+            if (widget.onPrint != null && !(order.isSplit && hasPaidPayment))
+              _actionButton(
+                label: 'Print',
+                color: Colors.amber[700]!,
+                onPressed: () => _showPrintDialog(order.id),
+              ),
+          ],
         ),
-        if (canProcess)
-          _actionButton(
-            label: 'Proses',
-            color: Colors.blue[600]!,
-            onPressed: isProcessing ? null : () => widget.onProcess(order.id),
-            child: isProcessing
-                ? const SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                    ),
-                  )
-                : null,
-          ),
-        // Show "Item" button for unpaid orders to edit items
-        if (!hasPaidPayment)
-          _actionButton(
-            label: 'Item',
-            color: Colors.indigo[600]!,
-            onPressed: () => widget.onEditItems?.call(order.id),
-          ),
-        if (!hasPaidPayment)
-          _actionButton(
-            label: 'Bayar',
-            color: Colors.green[600]!,
-            onPressed: () => widget.onPay(order.id),
-          ),
-        if (hasPaidPayment && !isPaidStatus && widget.onComplete != null)
-          _actionButton(
-            label: 'Selesai',
-            color: Colors.orange[600]!,
-            onPressed: () => widget.onComplete!(order.id),
-          ),
-        // Show "Split Bill" button:
-        // - For unpaid orders: to create/edit split
-        // - For split orders: to view split details (even if paid)
-        if (showSplitButton)
-          _actionButton(
-            label: order.isSplit ? 'Split Bill' : 'Split',
-            color: Colors.purple[600]!,
-            onPressed: () => widget.onSplit!(order.id),
-          ),
-        // Hide "Meja" button if order is fully paid
-        if (!isPaidStatus)
-          _actionButton(
-            label: 'Meja',
-            color: Colors.teal[600]!,
-            onPressed: () => widget.onTransfer(order.id, order.tableNumber),
-          ),
-        // Cancel order button - only for Captain and unpaid orders
-        if (widget.isCaptain && !hasPaidPayment && widget.onCancelOrder != null)
-          _actionButton(
-            label: 'Batalkan',
-            color: Colors.red[600]!,
-            onPressed: () => widget.onCancelOrder!(order.id),
-          ),
-        // Print button - untuk print Open Bill atau Close Bill
-        // Hide print button if order is split AND already paid
-        if (widget.onPrint != null && !(order.isSplit && hasPaidPayment))
-          _actionButton(
-            label: 'Print',
-            color: Colors.amber[700]!,
-            onPressed: () => _showPrintDialog(order.id),
-          ),
-      ],
+      ),
     );
   }
 
@@ -391,10 +424,15 @@ class _OrdersDataTableState extends State<OrdersDataTable> {
       style: ElevatedButton.styleFrom(
         backgroundColor: color,
         foregroundColor: Colors.white,
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        minimumSize: const Size(50, 28),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        minimumSize: const Size(60, 36),
       ),
-      child: child ?? Text(label, style: const TextStyle(fontSize: 10)),
+      child:
+          child ??
+          Text(
+            label,
+            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+          ),
     );
   }
 }

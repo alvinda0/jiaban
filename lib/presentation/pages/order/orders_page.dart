@@ -1383,52 +1383,65 @@ class _OrdersPageState extends State<OrdersPage> {
       barrierDismissible: true,
       builder: (context) => Dialog(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 260, maxHeight: 240),
+          constraints: const BoxConstraints(maxWidth: 320, maxHeight: 300),
           child: AlertDialog(
-            titlePadding: const EdgeInsets.all(12),
+            titlePadding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
             contentPadding: const EdgeInsets.symmetric(
-              horizontal: 12,
-              vertical: 8,
+              horizontal: 16,
+              vertical: 12,
             ),
-            actionsPadding: const EdgeInsets.all(8),
+            actionsPadding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
             title: const Text(
               'Pilih Tipe Bill',
               style: TextStyle(fontSize: 16),
             ),
-            content: SingleChildScrollView(
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 300),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   SizedBox(
                     width: double.maxFinite,
-                    height: 36,
+                    height: 50,
                     child: ElevatedButton(
                       onPressed: () => Navigator.pop(context, 'open'),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.blue,
                         foregroundColor: Colors.white,
-                        padding: EdgeInsets.zero,
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
                       ),
                       child: const Text(
                         'Open Bill',
-                        style: TextStyle(fontSize: 13),
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                   SizedBox(
                     width: double.maxFinite,
-                    height: 36,
+                    height: 50,
                     child: ElevatedButton(
                       onPressed: () => Navigator.pop(context, 'close'),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.green,
                         foregroundColor: Colors.white,
-                        padding: EdgeInsets.zero,
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
                       ),
                       child: const Text(
                         'Close Bill',
-                        style: TextStyle(fontSize: 13),
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ),
                   ),

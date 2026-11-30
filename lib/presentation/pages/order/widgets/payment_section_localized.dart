@@ -214,40 +214,47 @@ class PaymentSectionLocalized extends StatelessWidget {
                         },
                         displayStringForOption: (QrCodeModel table) =>
                             table.tableNumber,
-                        fieldViewBuilder: (context, textEditingController,
-                            focusNode, onFieldSubmitted) {
-                          return TextField(
-                            controller: textEditingController,
-                            focusNode: focusNode,
-                            decoration: InputDecoration(
-                              labelText: AppLocalizations.get(
-                                'table_number',
-                                locale,
-                              ),
-                              hintText: AppLocalizations.get(
-                                'search_products',
-                                locale,
-                              ),
-                              border: const OutlineInputBorder(),
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 8,
-                              ),
-                              suffixIcon: isLoadingTables
-                                  ? const Padding(
-                                      padding: EdgeInsets.all(12.0),
-                                      child: SizedBox(
-                                        height: 20,
-                                        width: 20,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                        ),
-                                      ),
-                                    )
-                                  : const Icon(Icons.arrow_drop_down),
-                            ),
-                          );
-                        },
+                        fieldViewBuilder:
+                            (
+                              context,
+                              textEditingController,
+                              focusNode,
+                              onFieldSubmitted,
+                            ) {
+                              return TextField(
+                                controller: textEditingController,
+                                focusNode: focusNode,
+                                decoration: InputDecoration(
+                                  labelText: AppLocalizations.get(
+                                    'table_number',
+                                    locale,
+                                  ),
+                                  hintText: AppLocalizations.get(
+                                    'search_products',
+                                    locale,
+                                  ),
+                                  filled: true,
+                                  fillColor: Colors.blue[50],
+                                  border: const OutlineInputBorder(),
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 8,
+                                  ),
+                                  suffixIcon: isLoadingTables
+                                      ? const Padding(
+                                          padding: EdgeInsets.all(12.0),
+                                          child: SizedBox(
+                                            height: 20,
+                                            width: 20,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                            ),
+                                          ),
+                                        )
+                                      : const Icon(Icons.arrow_drop_down),
+                                ),
+                              );
+                            },
                         optionsViewBuilder: (context, onSelected, options) {
                           return Align(
                             alignment: Alignment.topLeft,
@@ -259,40 +266,44 @@ class PaymentSectionLocalized extends StatelessWidget {
                                   maxHeight: 200,
                                   maxWidth: 300,
                                 ),
-                                child: ListView.builder(
-                                  padding: EdgeInsets.zero,
-                                  shrinkWrap: true,
-                                  itemCount: options.length,
-                                  itemBuilder: (context, index) {
-                                    final table = options.elementAt(index);
-                                    return InkWell(
-                                      onTap: () {
-                                        onSelected(table);
-                                      },
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 16,
-                                          vertical: 12,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          border: Border(
-                                            bottom: BorderSide(
-                                              color: index < options.length - 1
-                                                  ? Colors.grey.shade200
-                                                  : Colors.transparent,
-                                              width: 1,
+                                child: Container(
+                                  color: Colors.blue[50],
+                                  child: ListView.builder(
+                                    padding: EdgeInsets.zero,
+                                    shrinkWrap: true,
+                                    itemCount: options.length,
+                                    itemBuilder: (context, index) {
+                                      final table = options.elementAt(index);
+                                      return InkWell(
+                                        onTap: () {
+                                          onSelected(table);
+                                        },
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 16,
+                                            vertical: 12,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            border: Border(
+                                              bottom: BorderSide(
+                                                color:
+                                                    index < options.length - 1
+                                                    ? Colors.grey.shade200
+                                                    : Colors.transparent,
+                                                width: 1,
+                                              ),
+                                            ),
+                                          ),
+                                          child: Text(
+                                            table.tableNumber,
+                                            style: const TextStyle(
+                                              fontSize: 14,
                                             ),
                                           ),
                                         ),
-                                        child: Text(
-                                          table.tableNumber,
-                                          style: const TextStyle(
-                                            fontSize: 14,
-                                          ),
-                                        ),
-                                      ),
-                                    );
-                                  },
+                                      );
+                                    },
+                                  ),
                                 ),
                               ),
                             ),
@@ -312,10 +323,7 @@ class PaymentSectionLocalized extends StatelessWidget {
                             'customer_name',
                             locale,
                           ),
-                          hintText: AppLocalizations.get(
-                            'optional',
-                            locale,
-                          ),
+                          hintText: AppLocalizations.get('optional', locale),
                           border: const OutlineInputBorder(),
                           contentPadding: const EdgeInsets.symmetric(
                             horizontal: 12,
@@ -333,10 +341,7 @@ class PaymentSectionLocalized extends StatelessWidget {
                             'customer_phone',
                             locale,
                           ),
-                          hintText: AppLocalizations.get(
-                            'optional',
-                            locale,
-                          ),
+                          hintText: AppLocalizations.get('optional', locale),
                           border: const OutlineInputBorder(),
                           contentPadding: const EdgeInsets.symmetric(
                             horizontal: 12,
@@ -365,8 +370,8 @@ class PaymentSectionLocalized extends StatelessWidget {
                           isLoadingVouchers
                               ? AppLocalizations.get('loading', locale)
                               : (vouchers.isEmpty
-                                  ? AppLocalizations.get('no_results', locale)
-                                  : AppLocalizations.get('select', locale)),
+                                    ? AppLocalizations.get('no_results', locale)
+                                    : AppLocalizations.get('select', locale)),
                         ),
                         isExpanded: true,
                         items: vouchers.isEmpty
@@ -398,9 +403,7 @@ class PaymentSectionLocalized extends StatelessWidget {
                                 onVoucherChanged(value);
                                 if (value != null && value.isNotEmpty) {
                                   promoCodeController.text = value;
-                                  Future.microtask(
-                                    () => onValidatePromoCode(),
-                                  );
+                                  Future.microtask(() => onValidatePromoCode());
                                 } else {
                                   promoCodeController.text = '';
                                   onRemovePromo();
@@ -552,8 +555,9 @@ class PaymentSectionLocalized extends StatelessWidget {
                                 }).toList()
                               : displayTaxes;
 
-                          final taxAmount =
-                              _calculateTaxAmount(applicableTaxes);
+                          final taxAmount = _calculateTaxAmount(
+                            applicableTaxes,
+                          );
                           final total = _subtotalAfterDiscount + taxAmount;
 
                           return Container(
@@ -571,9 +575,7 @@ class PaymentSectionLocalized extends StatelessWidget {
                                     padding: const EdgeInsets.all(12),
                                     margin: const EdgeInsets.only(bottom: 12),
                                     decoration: BoxDecoration(
-                                      color: Colors.blue.withValues(
-                                        alpha: 0.1,
-                                      ),
+                                      color: Colors.blue.withValues(alpha: 0.1),
                                       borderRadius: BorderRadius.circular(8),
                                       border: Border.all(color: Colors.blue),
                                     ),
@@ -648,8 +650,8 @@ class PaymentSectionLocalized extends StatelessWidget {
                                 ...() {
                                   final sortedTaxes =
                                       List<Map<String, dynamic>>.from(
-                                    applicableTaxes,
-                                  );
+                                        applicableTaxes,
+                                      );
                                   sortedTaxes.sort((a, b) {
                                     final aName = (a['name'] as String? ?? '')
                                         .toUpperCase();
@@ -670,14 +672,15 @@ class PaymentSectionLocalized extends StatelessWidget {
                                     for (var t in sortedTaxes) {
                                       if (t == tax) break;
                                       runningTotal +=
-                                          runningTotal * (t['percentage'] / 100);
+                                          runningTotal *
+                                          (t['percentage'] / 100);
                                     }
-                                    final taxAmt = runningTotal *
+                                    final taxAmt =
+                                        runningTotal *
                                         (tax['percentage'] / 100);
 
                                     return Padding(
-                                      padding:
-                                          const EdgeInsets.only(top: 8),
+                                      padding: const EdgeInsets.only(top: 8),
                                       child: Row(
                                         mainAxisAlignment:
                                             MainAxisAlignment.spaceBetween,
