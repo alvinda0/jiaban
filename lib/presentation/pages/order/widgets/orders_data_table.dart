@@ -345,7 +345,8 @@ class _OrdersDataTableState extends State<OrdersDataTable> {
             onPressed: () => widget.onCancelOrder!(order.id),
           ),
         // Print button - untuk print Open Bill atau Close Bill
-        if (widget.onPrint != null)
+        // Hide print button if order is split AND already paid
+        if (widget.onPrint != null && !(order.isSplit && hasPaidPayment))
           _actionButton(
             label: 'Print',
             color: Colors.amber[700]!,

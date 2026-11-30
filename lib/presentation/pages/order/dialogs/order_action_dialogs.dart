@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+
 import '../../../../data/models/order/order_detail.dart';
 import 'cancel_order_dialog.dart';
 
@@ -55,8 +56,10 @@ Future<OrderFilterValues?> showOrderFilterDialog(
                 value: value,
                 decoration: const InputDecoration(
                   border: OutlineInputBorder(),
-                  contentPadding:
-                      EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  contentPadding: EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
                 ),
                 hint: Text(hint),
                 items: items,
@@ -129,7 +132,9 @@ Future<OrderFilterValues?> showOrderFilterDialog(
                   value: method,
                   items: const [
                     DropdownMenuItem<String>(
-                        value: null, child: Text('Semua Metode')),
+                      value: null,
+                      child: Text('Semua Metode'),
+                    ),
                     DropdownMenuItem(value: 'QRIS', child: Text('QRIS')),
                     DropdownMenuItem(value: 'TUNAI', child: Text('Tunai')),
                     DropdownMenuItem(value: 'EDC', child: Text('EDC')),
@@ -142,11 +147,14 @@ Future<OrderFilterValues?> showOrderFilterDialog(
                   value: statusPembayaran,
                   items: const [
                     DropdownMenuItem<String>(
-                        value: null, child: Text('Semua Status')),
+                      value: null,
+                      child: Text('Semua Status'),
+                    ),
                     DropdownMenuItem(value: 'PAID', child: Text('Lunas')),
                     DropdownMenuItem(
-                        value: 'PENDING_PAYMENT',
-                        child: Text('Pending Bayar')),
+                      value: 'PENDING_PAYMENT',
+                      child: Text('Pending Bayar'),
+                    ),
                     DropdownMenuItem(value: 'FAILED', child: Text('Gagal')),
                   ],
                   onChanged: (v) => statusPembayaran = v,
@@ -157,20 +165,32 @@ Future<OrderFilterValues?> showOrderFilterDialog(
                   value: statusPesanan,
                   items: const [
                     DropdownMenuItem<String>(
-                        value: null, child: Text('Semua Status')),
+                      value: null,
+                      child: Text('Semua Status'),
+                    ),
                     DropdownMenuItem(
-                        value: 'RECEIVED', child: Text('Diterima')),
+                      value: 'RECEIVED',
+                      child: Text('Diterima'),
+                    ),
                     DropdownMenuItem(
-                        value: 'PROCESSING', child: Text('Diproses')),
+                      value: 'PROCESSING',
+                      child: Text('Diproses'),
+                    ),
                     DropdownMenuItem(
-                        value: 'COMPLETED', child: Text('Selesai')),
+                      value: 'COMPLETED',
+                      child: Text('Selesai'),
+                    ),
                     DropdownMenuItem(
-                        value: 'CANCELLED', child: Text('Dibatalkan')),
+                      value: 'CANCELLED',
+                      child: Text('Dibatalkan'),
+                    ),
                   ],
                   onChanged: (v) => statusPesanan = v,
                 ),
-                const Text('Rentang Waktu:',
-                    style: TextStyle(fontWeight: FontWeight.bold)),
+                const Text(
+                  'Rentang Waktu:',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
                 const SizedBox(height: 8),
                 Row(
                   children: [
@@ -254,7 +274,9 @@ Future<String?> showTransferTableDialog(
     builder: (dialogContext) => StatefulBuilder(
       builder: (context, setState) {
         return Dialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
           child: Container(
             width: 700,
             constraints: BoxConstraints(
@@ -265,10 +287,15 @@ Future<String?> showTransferTableDialog(
               children: [
                 // Header
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 24,
+                    vertical: 20,
+                  ),
                   decoration: const BoxDecoration(
                     color: Colors.white,
-                    border: Border(bottom: BorderSide(color: Color(0xFFE0E0E0))),
+                    border: Border(
+                      bottom: BorderSide(color: Color(0xFFE0E0E0)),
+                    ),
                   ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -315,7 +342,7 @@ Future<String?> showTransferTableDialog(
                     ],
                   ),
                 ),
-                
+
                 // Content
                 Flexible(
                   child: SingleChildScrollView(
@@ -334,20 +361,28 @@ Future<String?> showTransferTableDialog(
                         GridView.builder(
                           shrinkWrap: true,
                           physics: const NeverScrollableScrollPhysics(),
-                          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: 3,
-                            childAspectRatio: 1.8,
-                            crossAxisSpacing: 12,
-                            mainAxisSpacing: 12,
-                          ),
+                          gridDelegate:
+                              const SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: 3,
+                                childAspectRatio: 1.8,
+                                crossAxisSpacing: 12,
+                                mainAxisSpacing: 12,
+                              ),
                           itemCount: tables.length,
                           itemBuilder: (context, index) {
                             final table = tables[index] as Map<String, dynamic>;
-                            final tableNumber = (table['number'] ?? table['table_number'])?.toString() ?? '';
+                            final tableNumber =
+                                (table['number'] ?? table['table_number'])
+                                    ?.toString() ??
+                                '';
                             final tableId = table['id']?.toString() ?? '';
-                            final tableType = table['type']?.toString() ?? 'reguler';
-                            final isOccupied = table['is_occupied'] == true || table['is_occupied'] == 'true';
-                            final isCurrentTable = tableNumber == currentTableNumber;
+                            final tableType =
+                                table['type']?.toString() ?? 'reguler';
+                            final isOccupied =
+                                table['is_occupied'] == true ||
+                                table['is_occupied'] == 'true';
+                            final isCurrentTable =
+                                tableNumber == currentTableNumber;
                             final isSelected = selectedTableId == tableId;
 
                             if (isCurrentTable) {
@@ -384,9 +419,9 @@ Future<String?> showTransferTableDialog(
                                     color: Colors.white,
                                     borderRadius: BorderRadius.circular(8),
                                     border: Border.all(
-                                      color: isSelected 
-                                        ? const Color(0xFF2196F3)
-                                        : const Color(0xFFE0E0E0),
+                                      color: isSelected
+                                          ? const Color(0xFF2196F3)
+                                          : const Color(0xFFE0E0E0),
                                       width: isSelected ? 2 : 1,
                                     ),
                                   ),
@@ -394,25 +429,31 @@ Future<String?> showTransferTableDialog(
                                     mainAxisAlignment: MainAxisAlignment.center,
                                     children: [
                                       Row(
-                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
                                         children: [
                                           Text(
                                             tableNumber,
                                             style: TextStyle(
                                               fontSize: 24,
                                               fontWeight: FontWeight.bold,
-                                              color: isSelected 
-                                                ? const Color(0xFF2196F3)
-                                                : const Color(0xFF1A1A1A),
+                                              color: isSelected
+                                                  ? const Color(0xFF2196F3)
+                                                  : const Color(0xFF1A1A1A),
                                             ),
                                           ),
                                           if (isOccupied) ...[
                                             const SizedBox(width: 4),
                                             Container(
-                                              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 4,
+                                                    vertical: 2,
+                                                  ),
                                               decoration: BoxDecoration(
                                                 color: Colors.orange[100],
-                                                borderRadius: BorderRadius.circular(4),
+                                                borderRadius:
+                                                    BorderRadius.circular(4),
                                               ),
                                               child: Icon(
                                                 Icons.people,
@@ -425,7 +466,8 @@ Future<String?> showTransferTableDialog(
                                       ),
                                       const SizedBox(height: 4),
                                       Row(
-                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
                                         children: [
                                           Icon(
                                             typeIcon,
@@ -453,7 +495,7 @@ Future<String?> showTransferTableDialog(
                     ),
                   ),
                 ),
-                
+
                 // Footer
                 Container(
                   padding: const EdgeInsets.all(20),
@@ -488,7 +530,10 @@ Future<String?> showTransferTableDialog(
                         flex: 2,
                         child: ElevatedButton(
                           onPressed: selectedTableId != null
-                              ? () => Navigator.pop(dialogContext, selectedTableId)
+                              ? () => Navigator.pop(
+                                  dialogContext,
+                                  selectedTableId,
+                                )
                               : null,
                           style: ElevatedButton.styleFrom(
                             backgroundColor: const Color(0xFF2196F3),
@@ -522,7 +567,6 @@ Future<String?> showTransferTableDialog(
   );
 }
 
-
 /// Menampilkan detail order dalam dialog
 Future<void> showOrderDetailDialog(
   BuildContext context, {
@@ -545,33 +589,42 @@ Future<void> showOrderDetailDialog(
       builder: (context, setState) {
         // Load data if not loaded yet OR if refresh is needed
         if (isLoading) {
-          orderRepository.getOrderDetailObject(orderId).then((detail) {
-            if (context.mounted) {
-              setState(() {
-                orderDetail = detail;
-                isLoading = false;
-                errorMessage = null;
-              });
-            }
-          }).catchError((error) {
-            if (context.mounted) {
-              setState(() {
-                // Check if it's a parsing error from Infinity/NaN
-                final errorStr = error.toString().toLowerCase();
-                if (errorStr.contains('infinity') || errorStr.contains('nan') || errorStr.contains('finite')) {
-                  errorMessage = 'Kesalahan parsing data order. Silakan coba lagi.';
-                } else {
-                  errorMessage = error.toString();
+          orderRepository
+              .getOrderDetailObject(orderId)
+              .then((detail) {
+                if (context.mounted) {
+                  setState(() {
+                    orderDetail = detail;
+                    isLoading = false;
+                    errorMessage = null;
+                  });
                 }
-                isLoading = false;
+              })
+              .catchError((error) {
+                if (context.mounted) {
+                  setState(() {
+                    // Check if it's a parsing error from Infinity/NaN
+                    final errorStr = error.toString().toLowerCase();
+                    if (errorStr.contains('infinity') ||
+                        errorStr.contains('nan') ||
+                        errorStr.contains('finite')) {
+                      errorMessage =
+                          'Kesalahan parsing data order. Silakan coba lagi.';
+                    } else {
+                      errorMessage = error.toString();
+                    }
+                    isLoading = false;
+                  });
+                }
               });
-            }
-          });
         }
 
         return Dialog(
           backgroundColor: Colors.transparent,
-          insetPadding: const EdgeInsets.symmetric(horizontal: 40, vertical: 40),
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 40,
+            vertical: 40,
+          ),
           child: Container(
             constraints: const BoxConstraints(maxWidth: 900, maxHeight: 800),
             decoration: BoxDecoration(
@@ -615,71 +668,75 @@ Future<void> showOrderDetailDialog(
                   child: isLoading
                       ? const Center(child: CircularProgressIndicator())
                       : errorMessage != null
-                          ? Center(
-                              child: Padding(
-                                padding: const EdgeInsets.all(24),
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
+                      ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                const Icon(
+                                  Icons.error_outline,
+                                  size: 64,
+                                  color: Colors.red,
+                                ),
+                                const SizedBox(height: 16),
+                                Text(
+                                  errorMessage!,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(fontSize: 14),
+                                ),
+                                const SizedBox(height: 16),
+                                Column(
                                   children: [
-                                    const Icon(Icons.error_outline,
-                                        size: 64, color: Colors.red),
-                                    const SizedBox(height: 16),
-                                    Text(
-                                      errorMessage!,
-                                      textAlign: TextAlign.center,
-                                      style: const TextStyle(fontSize: 14),
+                                    ElevatedButton.icon(
+                                      onPressed: () {
+                                        retryCount++;
+                                        setState(() {
+                                          isLoading = true;
+                                          errorMessage = null;
+                                        });
+                                      },
+                                      icon: const Icon(Icons.refresh),
+                                      label: const Text('Coba Lagi'),
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: Colors.blue,
+                                        foregroundColor: Colors.white,
+                                      ),
                                     ),
-                                    const SizedBox(height: 16),
-                                    Column(
-                                      children: [
-                                        ElevatedButton.icon(
-                                          onPressed: () {
-                                            retryCount++;
-                                            setState(() {
-                                              isLoading = true;
-                                              errorMessage = null;
-                                            });
-                                          },
-                                          icon: const Icon(Icons.refresh),
-                                          label: const Text('Coba Lagi'),
-                                          style: ElevatedButton.styleFrom(
-                                            backgroundColor: Colors.blue,
-                                            foregroundColor: Colors.white,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 8),
-                                        TextButton(
-                                          onPressed: () => Navigator.pop(dialogContext),
-                                          child: const Text('Tutup'),
-                                        ),
-                                      ],
+                                    const SizedBox(height: 8),
+                                    TextButton(
+                                      onPressed: () =>
+                                          Navigator.pop(dialogContext),
+                                      child: const Text('Tutup'),
                                     ),
                                   ],
                                 ),
-                              ),
-                            )
-                          : SingleChildScrollView(
-                              padding: const EdgeInsets.all(24),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  _buildOrderInfoSectionReal(orderDetail!),
-                                  const SizedBox(height: 24),
-                                  _buildItemsSectionReal(
-                                    orderDetail!,
-                                    orderId,
-                                    isCaptain,
-                                    context,
-                                    () {
-                                      setState(() => isLoading = true);
-                                      onOrderChanged?.call();
-                                    },
-                                  ),
-                                  const SizedBox(height: 24),
-                                  _buildPaymentSummarySectionReal(orderDetail!),
-                                ],
-                              ),
+                              ],
                             ),
+                          ),
+                        )
+                      : SingleChildScrollView(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _buildOrderInfoSectionReal(orderDetail!),
+                              const SizedBox(height: 24),
+                              _buildItemsSectionReal(
+                                orderDetail!,
+                                orderId,
+                                isCaptain,
+                                context,
+                                () {
+                                  setState(() => isLoading = true);
+                                  onOrderChanged?.call();
+                                },
+                              ),
+                              const SizedBox(height: 24),
+                              _buildPaymentSummarySectionReal(orderDetail!),
+                            ],
+                          ),
+                        ),
                 ),
               ],
             ),
@@ -786,7 +843,7 @@ Widget _buildOrderInfoSectionReal(OrderDetail order) {
           ],
         ),
         const SizedBox(height: 16),
-        
+
         // Row layout - 2 columns
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -799,9 +856,17 @@ Widget _buildOrderInfoSectionReal(OrderDetail order) {
                   const SizedBox(height: 16),
                   buildInfoItem(Icons.person, 'Customer', order.customerName),
                   const SizedBox(height: 16),
-                  buildInfoItem(Icons.table_restaurant, 'Table Number', order.tableNumber),
+                  buildInfoItem(
+                    Icons.table_restaurant,
+                    'Table Number',
+                    order.tableNumber,
+                  ),
                   const SizedBox(height: 16),
-                  buildInfoItem(Icons.access_time, 'Created At', order.createdAt),
+                  buildInfoItem(
+                    Icons.access_time,
+                    'Created At',
+                    order.createdAt,
+                  ),
                 ],
               ),
             ),
@@ -853,23 +918,39 @@ Widget _buildItemsSectionReal(
   BuildContext context,
   VoidCallback onRefresh,
 ) {
-  final activeCount = order.items.where((i) => 
-    i.status.toUpperCase() != 'CANCELLED' && 
-    i.status.toUpperCase() != 'VOIDED' && 
-    i.status.toLowerCase() != 'void'
-  ).length;
-  final cancelledCount = order.items.where((i) => 
-    i.status.toUpperCase() == 'CANCELLED' || 
-    i.status.toUpperCase() == 'VOIDED' || 
-    i.status.toLowerCase() == 'void'
-  ).length;
+  // Check if order is completed and paid
+  final isCompletedAndPaid =
+      order.status.toLowerCase() == 'paid' ||
+      order.status.toLowerCase() == 'completed';
+  final activeCount = order.items
+      .where(
+        (i) =>
+            i.status.toUpperCase() != 'CANCELLED' &&
+            i.status.toUpperCase() != 'VOIDED' &&
+            i.status.toLowerCase() != 'void',
+      )
+      .length;
+  final cancelledCount = order.items
+      .where(
+        (i) =>
+            i.status.toUpperCase() == 'CANCELLED' ||
+            i.status.toUpperCase() == 'VOIDED' ||
+            i.status.toLowerCase() == 'void',
+      )
+      .length;
 
   // Group items by merged_from_order_number
-  final originalItems = order.items.where((i) => i.mergedFromOrderNumber == null || i.mergedFromOrderNumber!.isEmpty).toList();
+  final originalItems = order.items
+      .where(
+        (i) =>
+            i.mergedFromOrderNumber == null || i.mergedFromOrderNumber!.isEmpty,
+      )
+      .toList();
   final mergedItemsMap = <String, List<OrderDetailItem>>{};
-  
+
   for (final item in order.items) {
-    if (item.mergedFromOrderNumber != null && item.mergedFromOrderNumber!.isNotEmpty) {
+    if (item.mergedFromOrderNumber != null &&
+        item.mergedFromOrderNumber!.isNotEmpty) {
       if (!mergedItemsMap.containsKey(item.mergedFromOrderNumber)) {
         mergedItemsMap[item.mergedFromOrderNumber!] = [];
       }
@@ -908,7 +989,10 @@ Widget _buildItemsSectionReal(
               children: [
                 if (activeCount > 0)
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
                     decoration: BoxDecoration(
                       color: Colors.green[50],
                       borderRadius: BorderRadius.circular(12),
@@ -926,7 +1010,10 @@ Widget _buildItemsSectionReal(
                 if (cancelledCount > 0) ...[
                   const SizedBox(width: 8),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
                     decoration: BoxDecoration(
                       color: Colors.red[50],
                       borderRadius: BorderRadius.circular(12),
@@ -947,7 +1034,7 @@ Widget _buildItemsSectionReal(
           ],
         ),
         const SizedBox(height: 16),
-        
+
         // Original items
         if (originalItems.isNotEmpty) ...[
           Container(
@@ -972,20 +1059,32 @@ Widget _buildItemsSectionReal(
             ),
           ),
           const SizedBox(height: 12),
-          ...originalItems.map((item) => _buildItemRowReal(item, orderId, isCaptain, context, onRefresh)),
+          ...originalItems.map(
+            (item) => _buildItemRowReal(
+              item,
+              orderId,
+              isCaptain,
+              context,
+              onRefresh,
+              isCompletedAndPaid,
+            ),
+          ),
         ],
-        
+
         // Merged items grouped by source order
         ...mergedItemsMap.entries.map((entry) {
           final sourceOrderNumber = entry.key;
           final items = entry.value;
-          
+
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const SizedBox(height: 16),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
                 decoration: BoxDecoration(
                   color: Colors.orange[50],
                   borderRadius: BorderRadius.circular(8),
@@ -1006,7 +1105,16 @@ Widget _buildItemsSectionReal(
                 ),
               ),
               const SizedBox(height: 12),
-              ...items.map((item) => _buildItemRowReal(item, orderId, isCaptain, context, onRefresh)),
+              ...items.map(
+                (item) => _buildItemRowReal(
+                  item,
+                  orderId,
+                  isCaptain,
+                  context,
+                  onRefresh,
+                  isCompletedAndPaid,
+                ),
+              ),
             ],
           );
         }),
@@ -1021,13 +1129,18 @@ Widget _buildItemRowReal(
   bool isCaptain,
   BuildContext context,
   VoidCallback onRefresh,
+  bool isCompletedAndPaid,
 ) {
-  final currencyFormat =
-      NumberFormat.currency(locale: 'id_ID', symbol: 'Rp ', decimalDigits: 0);
+  final currencyFormat = NumberFormat.currency(
+    locale: 'id_ID',
+    symbol: 'Rp ',
+    decimalDigits: 0,
+  );
   // Check both lowercase 'void' and uppercase 'VOIDED' for compatibility
-  final isCancelled = item.status.toUpperCase() == 'CANCELLED' || 
-                      item.status.toUpperCase() == 'VOIDED' || 
-                      item.status.toLowerCase() == 'void';
+  final isCancelled =
+      item.status.toUpperCase() == 'CANCELLED' ||
+      item.status.toUpperCase() == 'VOIDED' ||
+      item.status.toLowerCase() == 'void';
 
   return Container(
     margin: const EdgeInsets.only(bottom: 12),
@@ -1083,7 +1196,9 @@ Widget _buildItemRowReal(
                     style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
-                      decoration: isCancelled ? TextDecoration.lineThrough : null,
+                      decoration: isCancelled
+                          ? TextDecoration.lineThrough
+                          : null,
                     ),
                   ),
                   // Display variants if available
@@ -1103,15 +1218,15 @@ Widget _buildItemRowReal(
                   const SizedBox(height: 4),
                   Text(
                     '${item.quantity} x ${currencyFormat.format(item.unitPrice)}',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: Colors.grey[600],
-                    ),
+                    style: TextStyle(fontSize: 12, color: Colors.grey[600]),
                   ),
                   if (isCancelled)
                     Container(
                       margin: const EdgeInsets.only(top: 4),
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
                       decoration: BoxDecoration(
                         color: Colors.red[100],
                         borderRadius: BorderRadius.circular(4),
@@ -1138,8 +1253,8 @@ Widget _buildItemRowReal(
             ),
           ],
         ),
-        // Cancel buttons - only show if Captain and item is not already cancelled
-        if (isCaptain && !isCancelled) ...[
+        // Cancel buttons - only show if Captain, item is not already cancelled, and order is not completed/paid
+        if (isCaptain && !isCancelled && !isCompletedAndPaid) ...[
           const SizedBox(height: 12),
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
@@ -1161,7 +1276,10 @@ Widget _buildItemRowReal(
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.red.shade600,
                   foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
                   visualDensity: VisualDensity.compact,
                 ),
               ),
@@ -1183,7 +1301,10 @@ Widget _buildItemRowReal(
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.orange.shade600,
                   foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
                   visualDensity: VisualDensity.compact,
                 ),
               ),
@@ -1196,8 +1317,11 @@ Widget _buildItemRowReal(
 }
 
 Widget _buildPaymentSummarySectionReal(OrderDetail order) {
-  final currencyFormat =
-      NumberFormat.currency(locale: 'id_ID', symbol: 'Rp ', decimalDigits: 0);
+  final currencyFormat = NumberFormat.currency(
+    locale: 'id_ID',
+    symbol: 'Rp ',
+    decimalDigits: 0,
+  );
 
   return Container(
     padding: const EdgeInsets.all(20),
@@ -1224,14 +1348,16 @@ Widget _buildPaymentSummarySectionReal(OrderDetail order) {
           ),
         ],
         if (order.discounts.isNotEmpty)
-          ...order.discounts.map((discount) => Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: _buildPaymentRow(
-                  discount.name,
-                  '- ${currencyFormat.format(discount.amount)}',
-                  color: Colors.red[700],
-                ),
-              ))
+          ...order.discounts.map(
+            (discount) => Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: _buildPaymentRow(
+                discount.name,
+                '- ${currencyFormat.format(discount.amount)}',
+                color: Colors.red[700],
+              ),
+            ),
+          )
         else if (order.discountAmount > 0)
           Padding(
             padding: const EdgeInsets.only(top: 12),
@@ -1242,13 +1368,15 @@ Widget _buildPaymentSummarySectionReal(OrderDetail order) {
             ),
           ),
         if (order.taxes.isNotEmpty)
-          ...order.taxes.map((tax) => Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: _buildPaymentRow(
-                  '${tax.name} (${tax.rate.toStringAsFixed(1)}%)',
-                  currencyFormat.format(tax.amount),
-                ),
-              ))
+          ...order.taxes.map(
+            (tax) => Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: _buildPaymentRow(
+                '${tax.name} (${tax.rate.toStringAsFixed(1)}%)',
+                currencyFormat.format(tax.amount),
+              ),
+            ),
+          )
         else if (order.taxAmount > 0)
           Padding(
             padding: const EdgeInsets.only(top: 12),
@@ -1321,7 +1449,11 @@ Widget _buildOrderInfoSection(String orderId) {
         const Divider(height: 24),
         _buildInfoRow(Icons.restaurant_menu, 'Order Method', 'Dine In'),
         const Divider(height: 24),
-        _buildInfoRow(Icons.access_time, 'Created At', '07 Nov 2026, 21:44 WIB'),
+        _buildInfoRow(
+          Icons.access_time,
+          'Created At',
+          '07 Nov 2026, 21:44 WIB',
+        ),
       ],
     ),
   );
@@ -1389,7 +1521,10 @@ Widget _buildItemsSection() {
             Row(
               children: [
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
                   decoration: BoxDecoration(
                     color: Colors.green[50],
                     borderRadius: BorderRadius.circular(12),
@@ -1416,8 +1551,11 @@ Widget _buildItemsSection() {
 }
 
 Widget _buildItemRow(String name, int qty, int price) {
-  final currencyFormat =
-      NumberFormat.currency(locale: 'id_ID', symbol: 'Rp ', decimalDigits: 0);
+  final currencyFormat = NumberFormat.currency(
+    locale: 'id_ID',
+    symbol: 'Rp ',
+    decimalDigits: 0,
+  );
 
   return Container(
     padding: const EdgeInsets.all(12),
@@ -1442,20 +1580,14 @@ Widget _buildItemRow(String name, int qty, int price) {
               const SizedBox(height: 4),
               Text(
                 '$qty x ${currencyFormat.format(price ~/ qty)}',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: Colors.grey[600],
-                ),
+                style: TextStyle(fontSize: 12, color: Colors.grey[600]),
               ),
             ],
           ),
         ),
         Text(
           currencyFormat.format(price),
-          style: const TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.bold,
-          ),
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
         ),
       ],
     ),
@@ -1463,8 +1595,11 @@ Widget _buildItemRow(String name, int qty, int price) {
 }
 
 Widget _buildPaymentSummarySection() {
-  final currencyFormat =
-      NumberFormat.currency(locale: 'id_ID', symbol: 'Rp ', decimalDigits: 0);
+  final currencyFormat = NumberFormat.currency(
+    locale: 'id_ID',
+    symbol: 'Rp ',
+    decimalDigits: 0,
+  );
 
   return Container(
     padding: const EdgeInsets.all(20),

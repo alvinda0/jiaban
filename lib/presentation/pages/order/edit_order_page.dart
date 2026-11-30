@@ -4158,6 +4158,120 @@ class _CategoryProductsEditPageState extends State<CategoryProductsEditPage>
     super.dispose();
   }
 
+  void _showImagePreview(BuildContext context, String imageUrl) {
+    final RenderBox renderBox = context.findRenderObject() as RenderBox;
+    final position = renderBox.localToGlobal(Offset.zero);
+    final size = renderBox.size;
+
+    // Calculate position: center horizontally, above the item vertically
+    final screenSize = MediaQuery.of(context).size;
+    final dialogWidth = 300.0;
+    final dialogHeight = 350.0;
+
+    final leftPos = (position.dx + size.width / 2) - (dialogWidth / 2);
+    final topPos = (position.dy - dialogHeight - 10).clamp(
+      0.0,
+      screenSize.height - dialogHeight,
+    );
+
+    showDialog(
+      context: context,
+      barrierColor: Colors.black.withOpacity(0.3),
+      builder: (BuildContext context) {
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            // Barrier to close on tap
+            GestureDetector(
+              onTap: () => Navigator.pop(context),
+              child: const SizedBox.expand(),
+            ),
+            // Positioned preview dialog
+            Positioned(
+              top: topPos,
+              left: leftPos.clamp(0.0, screenSize.width - dialogWidth),
+              child: Container(
+                width: dialogWidth,
+                height: dialogHeight,
+                decoration: BoxDecoration(
+                  color: Colors.black,
+                  borderRadius: BorderRadius.circular(8),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.5),
+                      blurRadius: 20,
+                      spreadRadius: 5,
+                    ),
+                  ],
+                ),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    // Image dengan zoom capability - no padding
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: InteractiveViewer(
+                        panEnabled: true,
+                        boundaryMargin: const EdgeInsets.all(50),
+                        minScale: 0.5,
+                        maxScale: 3.0,
+                        child: Image.network(
+                          imageUrl,
+                          fit: BoxFit.contain,
+                          loadingBuilder: (context, child, loadingProgress) {
+                            if (loadingProgress == null) return child;
+                            return Center(
+                              child: CircularProgressIndicator(
+                                value:
+                                    loadingProgress.expectedTotalBytes != null
+                                    ? loadingProgress.cumulativeBytesLoaded /
+                                          loadingProgress.expectedTotalBytes!
+                                    : null,
+                              ),
+                            );
+                          },
+                          errorBuilder: (context, error, stackTrace) {
+                            return const Center(
+                              child: Icon(
+                                Icons.broken_image,
+                                size: 40,
+                                color: Colors.grey,
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                    // Close button
+                    Positioned(
+                      top: 8,
+                      right: 8,
+                      child: GestureDetector(
+                        onTap: () => Navigator.pop(context),
+                        child: Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withOpacity(0.7),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.close,
+                            color: Colors.white,
+                            size: 20,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   List<Product> _getFilteredProducts() {
     if (_tabController == null || _selectedTabIndex == 0) {
       // No tabs or "Semua" tab - show all products
@@ -4641,9 +4755,9 @@ class _CategoryProductsEditPageState extends State<CategoryProductsEditPage>
         int crossAxisCount;
 
         if (screenWidth > 1200) {
-          crossAxisCount = 8;
-        } else if (screenWidth > 900) {
           crossAxisCount = 6;
+        } else if (screenWidth > 900) {
+          crossAxisCount = 5;
         } else if (screenWidth > 600) {
           crossAxisCount = 4;
         } else {
@@ -4654,7 +4768,7 @@ class _CategoryProductsEditPageState extends State<CategoryProductsEditPage>
           padding: const EdgeInsets.all(8),
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: crossAxisCount,
-            childAspectRatio: 0.85,
+            childAspectRatio: 1.0,
             crossAxisSpacing: 8,
             mainAxisSpacing: 8,
           ),
@@ -4675,37 +4789,137 @@ class _CategoryProductsEditPageState extends State<CategoryProductsEditPage>
                     children: [
                       Expanded(
                         flex: 3,
-                        child: ClipRRect(
-                          borderRadius: const BorderRadius.vertical(
-                            top: Radius.circular(12),
-                          ),
-                          child: product.imageUrl.isNotEmpty
-                              ? Image.network(
-                                  product.imageUrl,
-                                  fit: BoxFit.cover,
-                                  errorBuilder: (context, error, stackTrace) {
-                                    return Container(
-                                      color: Colors.grey[300],
-                                      child: const Center(
-                                        child: Icon(
-                                          Icons.broken_image,
-                                          size: 30,
-                                          color: Colors.grey,
+                        child: InkWell(
+                          onTap: product.imageUrl.isNotEmpty
+                              ? () => showDialog(
+                                  context: context,
+                                  barrierColor: Colors.black.withOpacity(0.3),
+                                  builder: (BuildContext dialogContext) {
+                                    return Dialog(
+                                      backgroundColor: Colors.black,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Container(
+                                        width: 300,
+                                        height: 350,
+                                        decoration: BoxDecoration(
+                                          borderRadius: BorderRadius.circular(
+                                            8,
+                                          ),
+                                        ),
+                                        child: Stack(
+                                          fit: StackFit.expand,
+                                          children: [
+                                            ClipRRect(
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                              child: InteractiveViewer(
+                                                panEnabled: true,
+                                                boundaryMargin:
+                                                    const EdgeInsets.all(50),
+                                                minScale: 0.5,
+                                                maxScale: 3.0,
+                                                child: Image.network(
+                                                  product.imageUrl,
+                                                  fit: BoxFit.contain,
+                                                  loadingBuilder: (context, child, loadingProgress) {
+                                                    if (loadingProgress == null)
+                                                      return child;
+                                                    return Center(
+                                                      child: CircularProgressIndicator(
+                                                        value:
+                                                            loadingProgress
+                                                                    .expectedTotalBytes !=
+                                                                null
+                                                            ? loadingProgress
+                                                                      .cumulativeBytesLoaded /
+                                                                  loadingProgress
+                                                                      .expectedTotalBytes!
+                                                            : null,
+                                                      ),
+                                                    );
+                                                  },
+                                                  errorBuilder:
+                                                      (
+                                                        context,
+                                                        error,
+                                                        stackTrace,
+                                                      ) {
+                                                        return const Center(
+                                                          child: Icon(
+                                                            Icons.broken_image,
+                                                            size: 40,
+                                                            color: Colors.grey,
+                                                          ),
+                                                        );
+                                                      },
+                                                ),
+                                              ),
+                                            ),
+                                            Positioned(
+                                              top: 8,
+                                              right: 8,
+                                              child: GestureDetector(
+                                                onTap: () => Navigator.pop(
+                                                  dialogContext,
+                                                ),
+                                                child: Container(
+                                                  padding: const EdgeInsets.all(
+                                                    6,
+                                                  ),
+                                                  decoration: BoxDecoration(
+                                                    color: Colors.black
+                                                        .withOpacity(0.7),
+                                                    shape: BoxShape.circle,
+                                                  ),
+                                                  child: const Icon(
+                                                    Icons.close,
+                                                    color: Colors.white,
+                                                    size: 20,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                       ),
                                     );
                                   },
                                 )
-                              : Container(
-                                  color: Colors.grey[300],
-                                  child: const Center(
-                                    child: Icon(
-                                      Icons.image,
-                                      size: 30,
-                                      color: Colors.grey,
+                              : null,
+                          child: ClipRRect(
+                            borderRadius: const BorderRadius.vertical(
+                              top: Radius.circular(12),
+                            ),
+                            child: product.imageUrl.isNotEmpty
+                                ? Image.network(
+                                    product.imageUrl,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (context, error, stackTrace) {
+                                      return Container(
+                                        color: Colors.grey[300],
+                                        child: const Center(
+                                          child: Icon(
+                                            Icons.broken_image,
+                                            size: 30,
+                                            color: Colors.grey,
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  )
+                                : Container(
+                                    color: Colors.grey[300],
+                                    child: const Center(
+                                      child: Icon(
+                                        Icons.image,
+                                        size: 30,
+                                        color: Colors.grey,
+                                      ),
                                     ),
                                   ),
-                                ),
+                          ),
                         ),
                       ),
                       Expanded(
@@ -4785,7 +4999,7 @@ class _CategoryProductsEditPageState extends State<CategoryProductsEditPage>
                           vertical: 3,
                         ),
                         decoration: BoxDecoration(
-                          color: Colors.green,
+                          color: Colors.red,
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: Text(
@@ -4798,41 +5012,115 @@ class _CategoryProductsEditPageState extends State<CategoryProductsEditPage>
                         ),
                       ),
                     ),
-                  // Add button (bottom right)
+                  // Add/Remove button (bottom right)
                   if (product.isAvailable)
                     Positioned(
                       bottom: 4,
                       right: 4,
-                      child: InkWell(
-                        onTap: () {
-                          // Check if product has variants
-                          if (product.variants.isNotEmpty) {
-                            _showVariantDialog(product);
-                          } else {
-                            _handleAddToCart(product);
-                          }
-                        },
-                        borderRadius: BorderRadius.circular(16),
-                        child: Container(
-                          padding: const EdgeInsets.all(6),
-                          decoration: BoxDecoration(
-                            color: Colors.blue,
-                            borderRadius: BorderRadius.circular(16),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.2),
-                                blurRadius: 3,
-                                offset: const Offset(0, 2),
+                      child: quantity > 0
+                          ? // Show quantity controls when quantity > 0
+                            Container(
+                              decoration: BoxDecoration(
+                                color: Colors.blue,
+                                borderRadius: BorderRadius.circular(16),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.2),
+                                    blurRadius: 3,
+                                    offset: const Offset(0, 2),
+                                  ),
+                                ],
                               ),
-                            ],
-                          ),
-                          child: const Icon(
-                            Icons.add,
-                            size: 16,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  GestureDetector(
+                                    onTap: () {
+                                      setState(() {
+                                        if (quantity > 1) {
+                                          _localCart[product.id] = quantity - 1;
+                                        } else {
+                                          _localCart.remove(product.id);
+                                        }
+                                      });
+                                      widget.onRemoveFromCart(product.id);
+                                    },
+                                    child: const Padding(
+                                      padding: EdgeInsets.all(6),
+                                      child: Icon(
+                                        Icons.remove,
+                                        size: 16,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                    ),
+                                    child: Text(
+                                      '$quantity',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ),
+                                  GestureDetector(
+                                    onTap: () {
+                                      // Check if product has variants
+                                      if (product.variants.isNotEmpty) {
+                                        _showVariantDialog(product);
+                                      } else {
+                                        _handleAddToCart(product);
+                                      }
+                                    },
+                                    child: const Padding(
+                                      padding: EdgeInsets.all(6),
+                                      child: Icon(
+                                        Icons.add,
+                                        size: 16,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            )
+                          : // Show add button when quantity = 0
+                            InkWell(
+                              onTap: () {
+                                // Check if product has variants
+                                if (product.variants.isNotEmpty) {
+                                  _showVariantDialog(product);
+                                } else {
+                                  _handleAddToCart(product);
+                                }
+                              },
+                              borderRadius: BorderRadius.circular(16),
+                              child: Container(
+                                padding: const EdgeInsets.all(6),
+                                decoration: BoxDecoration(
+                                  color: Colors.blue,
+                                  borderRadius: BorderRadius.circular(16),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(
+                                        alpha: 0.2,
+                                      ),
+                                      blurRadius: 3,
+                                      offset: const Offset(0, 2),
+                                    ),
+                                  ],
+                                ),
+                                child: const Icon(
+                                  Icons.add,
+                                  size: 16,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
                     ),
                 ],
               ),
