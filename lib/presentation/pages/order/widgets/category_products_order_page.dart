@@ -586,9 +586,9 @@ class _CategoryProductsOrderPageState extends State<CategoryProductsOrderPage>
         int crossAxisCount;
 
         if (screenWidth > 1200) {
-          crossAxisCount = 8;
-        } else if (screenWidth > 900) {
           crossAxisCount = 6;
+        } else if (screenWidth > 900) {
+          crossAxisCount = 5;
         } else if (screenWidth > 600) {
           crossAxisCount = 4;
         } else {
@@ -599,7 +599,7 @@ class _CategoryProductsOrderPageState extends State<CategoryProductsOrderPage>
           padding: const EdgeInsets.all(8),
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: crossAxisCount,
-            childAspectRatio: 0.85,
+            childAspectRatio: 1.0,
             crossAxisSpacing: 8,
             mainAxisSpacing: 8,
           ),

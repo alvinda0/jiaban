@@ -250,24 +250,24 @@ class _OrdersDataTableState extends State<OrdersDataTable> {
 
     // If order is void, hide all action buttons except Detail (for viewing)
     if (isVoid) {
-      return Row(
+      return Wrap(
+        spacing: 2,
         children: [
           _actionButton(
             label: 'Detail',
             color: Colors.grey[600]!,
             onPressed: () => widget.onDetail(order.id),
           ),
-          const SizedBox(width: 4),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             decoration: BoxDecoration(
               color: Colors.grey[300],
-              borderRadius: BorderRadius.circular(20),
+              borderRadius: BorderRadius.circular(16),
             ),
             child: const Text(
               'VOID',
               style: TextStyle(
-                fontSize: 12,
+                fontSize: 10,
                 fontWeight: FontWeight.w600,
                 color: Colors.grey,
               ),
@@ -277,14 +277,15 @@ class _OrdersDataTableState extends State<OrdersDataTable> {
       );
     }
 
-    return Row(
+    return Wrap(
+      spacing: 2,
+      runSpacing: 2,
       children: [
         _actionButton(
           label: 'Detail',
           color: Colors.blue[600]!,
           onPressed: () => widget.onDetail(order.id),
         ),
-        const SizedBox(width: 4),
         if (canProcess)
           _actionButton(
             label: 'Proses',
@@ -292,8 +293,8 @@ class _OrdersDataTableState extends State<OrdersDataTable> {
             onPressed: isProcessing ? null : () => widget.onProcess(order.id),
             child: isProcessing
                 ? const SizedBox(
-                    width: 16,
-                    height: 16,
+                    width: 14,
+                    height: 14,
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
                       valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
@@ -301,7 +302,6 @@ class _OrdersDataTableState extends State<OrdersDataTable> {
                   )
                 : null,
           ),
-        const SizedBox(width: 4),
         // Show "Item" button for unpaid orders to edit items
         if (!hasPaidPayment)
           _actionButton(
@@ -309,21 +309,18 @@ class _OrdersDataTableState extends State<OrdersDataTable> {
             color: Colors.indigo[600]!,
             onPressed: () => widget.onEditItems?.call(order.id),
           ),
-        const SizedBox(width: 4),
         if (!hasPaidPayment)
           _actionButton(
             label: 'Bayar',
             color: Colors.green[600]!,
             onPressed: () => widget.onPay(order.id),
           ),
-        const SizedBox(width: 4),
         if (hasPaidPayment && !isPaidStatus && widget.onComplete != null)
           _actionButton(
             label: 'Selesai',
             color: Colors.orange[600]!,
             onPressed: () => widget.onComplete!(order.id),
           ),
-        const SizedBox(width: 4),
         // Show "Split Bill" button:
         // - For unpaid orders: to create/edit split
         // - For split orders: to view split details (even if paid)
@@ -333,7 +330,6 @@ class _OrdersDataTableState extends State<OrdersDataTable> {
             color: Colors.purple[600]!,
             onPressed: () => widget.onSplit!(order.id),
           ),
-        const SizedBox(width: 4),
         // Hide "Meja" button if order is fully paid
         if (!isPaidStatus)
           _actionButton(
@@ -341,7 +337,6 @@ class _OrdersDataTableState extends State<OrdersDataTable> {
             color: Colors.teal[600]!,
             onPressed: () => widget.onTransfer(order.id, order.tableNumber),
           ),
-        const SizedBox(width: 4),
         // Cancel order button - only for Captain and unpaid orders
         if (widget.isCaptain && !hasPaidPayment && widget.onCancelOrder != null)
           _actionButton(
@@ -349,7 +344,6 @@ class _OrdersDataTableState extends State<OrdersDataTable> {
             color: Colors.red[600]!,
             onPressed: () => widget.onCancelOrder!(order.id),
           ),
-        const SizedBox(width: 4),
         // Print button - untuk print Open Bill atau Close Bill
         if (widget.onPrint != null)
           _actionButton(
@@ -396,10 +390,10 @@ class _OrdersDataTableState extends State<OrdersDataTable> {
       style: ElevatedButton.styleFrom(
         backgroundColor: color,
         foregroundColor: Colors.white,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        minimumSize: const Size(60, 32),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        minimumSize: const Size(50, 28),
       ),
-      child: child ?? Text(label, style: const TextStyle(fontSize: 11)),
+      child: child ?? Text(label, style: const TextStyle(fontSize: 10)),
     );
   }
 }

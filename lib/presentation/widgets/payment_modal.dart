@@ -48,19 +48,10 @@ const kPaymentMethods = [
   PaymentMethod('gofood', 'GoFood', Icons.delivery_dining),
   PaymentMethod('grabfood', 'GrabFood', Icons.delivery_dining),
   PaymentMethod('shopeefood', 'ShopeeFood', Icons.delivery_dining),
-  PaymentMethod('kk_mandiri', 'Kartu Kredit Mandiri', Icons.credit_card),
-  PaymentMethod('debit_mandiri', 'Debit Mandiri', Icons.credit_card),
-  PaymentMethod('debit_bca', 'Debit BCA', Icons.credit_card),
-  PaymentMethod('debit_bni', 'Debit BNI', Icons.credit_card),
+  PaymentMethod('kartu_kredit', 'Kartu Kredit', Icons.credit_card),
+  PaymentMethod('debit', 'Debit', Icons.credit_card),
 ];
 
-/// Cara pakai:
-/// showPaymentModal(
-///   context,
-///   orderDetail: orderDetail,
-///   onPay: (method, received, promoCode, payable) { ... },
-///   onPaymentSuccess: (method, amount) { ... print receipt ... },
-/// );
 Future<void> showPaymentModal(
   BuildContext context, {
   required OrderDetail orderDetail,

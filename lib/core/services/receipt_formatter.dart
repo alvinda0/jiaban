@@ -638,15 +638,9 @@ class ReceiptFormatter {
     buffer.writeln('');
 
     // Summary - same format as OPEN BILL
-    if (subtotal > 0) {
-      buffer.writeln(
-        _formatLeftRight(
-          'Subtotal',
-          'Rp${formatCurrency(subtotal)}',
-          width: 42,
-        ),
-      );
-    }
+    buffer.writeln(
+      _formatLeftRight('Subtotal', 'Rp${formatCurrency(subtotal)}', width: 42),
+    );
 
     if (discount > 0) {
       buffer.writeln(
