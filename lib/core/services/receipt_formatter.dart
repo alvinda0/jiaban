@@ -62,6 +62,69 @@ class ReceiptFormatter {
     return ' ' * leftPad + text + ' ' * rightPad;
   }
 
+  /// Properly wrap text tanpa potong di tengah kata (sama seperti checker)
+  /// Split at word boundaries, bukan di character level
+  static List<String> _wrapTextProper(String text, int maxWidth) {
+    if (text.length <= maxWidth) {
+      return [text];
+    }
+
+    final lines = <String>[];
+    final words = text.split(' ');
+    String currentLine = '';
+
+    for (final word in words) {
+      // If single word is already too long, split it
+      if (word.length > maxWidth) {
+        // Try to break at parenthesis dulu
+        if (word.contains('(')) {
+          final parts = word.split('(');
+          final beforeParen = parts[0];
+          final inParen = '(${parts.sublist(1).join('(')}';
+
+          if ((currentLine.length + 1 + beforeParen.length) <= maxWidth) {
+            currentLine += ' $beforeParen';
+          } else {
+            if (currentLine.isNotEmpty) lines.add(currentLine);
+            currentLine = beforeParen;
+          }
+          lines.add(currentLine);
+          currentLine = inParen;
+        } else {
+          // Break by character jika terlalu panjang
+          if (currentLine.isNotEmpty) {
+            lines.add(currentLine);
+            currentLine = '';
+          }
+          // Split long word into chunks
+          for (int i = 0; i < word.length; i += maxWidth) {
+            final chunk = word.substring(
+              i,
+              (i + maxWidth > word.length) ? word.length : i + maxWidth,
+            );
+            lines.add(chunk);
+          }
+          currentLine = '';
+        }
+      } else if (currentLine.isEmpty) {
+        currentLine = word;
+      } else if ((currentLine.length + 1 + word.length) <= maxWidth) {
+        currentLine += ' $word';
+      } else {
+        if (currentLine.isNotEmpty) {
+          lines.add(currentLine);
+        }
+        currentLine = word;
+      }
+    }
+
+    if (currentLine.isNotEmpty) {
+      lines.add(currentLine);
+    }
+
+    return lines;
+  }
+
   /// Returns list of bytes siap di-send ke printer
   static Future<List<int>> downloadAndConvertImageToEscPos(
     String? logoUrl,
@@ -306,41 +369,29 @@ class ReceiptFormatter {
       buffer.writeln('');
     }
 
-    // Items detail
+    // Items detail - 2-line format: Name on line 1 | Price x Qty (center) + Total (right) on line 2
     for (var item in items) {
       final itemTotal = item.quantity * item.price;
 
       // Strip karakter Mandarin dari nama item
       final cleanName = stripChineseCharacters(item.name);
 
-      // Hitung string untuk price x qty dan total
-      final priceQtyStr = 'Rp${formatCurrency(item.price)} x${item.quantity}';
-      final totalStr = 'Rp${formatCurrency(itemTotal)}';
-      final rightSide = '$priceQtyStr $totalStr';
+      // Line 1: Product name only (left aligned)
+      buffer.writeln(cleanName);
 
-      // Available space untuk item name (42 - space for right side - 1 space separator)
-      final availableForName = 42 - rightSide.length - 2;
+      // Line 2: Price x Qty on left, Total on right
+      final priceStr = formatCurrency(item.price);
+      final qtyStr = '${item.quantity}';
+      final totalStr = formatCurrency(itemTotal);
 
-      // Wrap long product names
-      if (cleanName.length > availableForName && availableForName > 10) {
-        // Product name terlalu panjang - split ke 2 baris
-        final itemName = cleanName.substring(0, availableForName);
-        buffer.writeln('$itemName  $priceQtyStr');
+      final leftPart = '$priceStr x$qtyStr';
+      final rightPart = totalStr;
 
-        // Lanjutkan nama di baris berikutnya
-        final remainder = cleanName.substring(availableForName);
-        final remainderLine = remainder.length > 42
-            ? remainder.substring(0, 42)
-            : remainder;
-        buffer.writeln(remainderLine);
+      // Build line with proper spacing
+      final spaceBetween = ' ' * (42 - leftPart.length - rightPart.length);
+      final priceLine = '$leftPart$spaceBetween$rightPart';
 
-        // Print total price on baris ketiga (right aligned)
-        final totalLine = '${' ' * (42 - totalStr.length)}$totalStr';
-        buffer.writeln(totalLine);
-      } else {
-        // Nama cukup fit di 1 baris dengan price & qty
-        buffer.writeln('$cleanName  $priceQtyStr  $totalStr');
-      }
+      buffer.writeln(priceLine);
 
       // Show variants jika ada (left aligned) - only print meaningful variants
       if (item.variants != null && item.variants!.isNotEmpty) {
@@ -357,12 +408,12 @@ class ReceiptFormatter {
         }
       }
 
-      // Show notes jika ada (left aligned)
+      // Show notes jika ada (left aligned, wrapped properly)
       if (item.notes != null && item.notes!.isNotEmpty) {
-        final notesText = item.notes!.length > 42
-            ? item.notes!.substring(0, 42)
-            : item.notes!;
-        buffer.writeln('  Catatan: $notesText');
+        final notesLines = _wrapTextProper(item.notes!, 40);
+        for (final noteLine in notesLines) {
+          buffer.writeln(noteLine);
+        }
       }
     }
 
@@ -541,7 +592,7 @@ class ReceiptFormatter {
       buffer.writeln('');
     }
 
-    // Items detail - same format as OPEN BILL
+    // Items detail - 2-line format: Name on line 1 | Price x Qty (center) + Total (right) on line 2
     if (items != null && items.isNotEmpty) {
       for (var item in items) {
         final itemTotal = item.quantity * item.price;
@@ -549,34 +600,22 @@ class ReceiptFormatter {
         // Strip karakter Mandarin dari nama item
         final cleanName = stripChineseCharacters(item.name);
 
-        // Hitung string untuk price x qty dan total
-        final priceQtyStr = 'Rp${formatCurrency(item.price)} x${item.quantity}';
-        final totalStr = 'Rp${formatCurrency(itemTotal)}';
-        final rightSide = '$priceQtyStr $totalStr';
+        // Line 1: Product name only (left aligned)
+        buffer.writeln(cleanName);
 
-        // Available space untuk item name (42 - space for right side - 2 spaces separator)
-        final availableForName = 42 - rightSide.length - 2;
+        // Line 2: Price x Qty on left, Total on right
+        final priceStr = formatCurrency(item.price);
+        final qtyStr = '${item.quantity}';
+        final totalStr = formatCurrency(itemTotal);
 
-        // Wrap long product names
-        if (cleanName.length > availableForName && availableForName > 10) {
-          // Product name terlalu panjang - split ke 2 baris
-          final itemName = cleanName.substring(0, availableForName);
-          buffer.writeln('$itemName  $priceQtyStr');
+        final leftPart = '$priceStr x$qtyStr';
+        final rightPart = totalStr;
 
-          // Lanjutkan nama di baris berikutnya
-          final remainder = cleanName.substring(availableForName);
-          final remainderLine = remainder.length > 42
-              ? remainder.substring(0, 42)
-              : remainder;
-          buffer.writeln(remainderLine);
+        // Build line with proper spacing
+        final spaceBetween = ' ' * (42 - leftPart.length - rightPart.length);
+        final priceLine = '$leftPart$spaceBetween$rightPart';
 
-          // Print total price on baris ketiga (right aligned)
-          final totalLine = '${' ' * (42 - totalStr.length)}$totalStr';
-          buffer.writeln(totalLine);
-        } else {
-          // Nama cukup fit di 1 baris dengan price & qty
-          buffer.writeln('$cleanName  $priceQtyStr  $totalStr');
-        }
+        buffer.writeln(priceLine);
 
         // Show only meaningful variants (filtered) - extract just the option value (e.g., "Pedes" not "Pilihan: Pedes")
         if (item.variants != null && item.variants!.isNotEmpty) {
@@ -635,39 +674,48 @@ class ReceiptFormatter {
     buffer.writeln('=' * 42);
     buffer.writeln('');
 
-    // Payment method
-    buffer.writeln(
-      _formatLeftRight('Metode', paymentMethod.toUpperCase(), width: 42),
-    );
-
-    // Tendered amount for cash payments
-    if (paymentMethod.toLowerCase() == 'cash' &&
-        tenderedAmount != null &&
-        tenderedAmount > 0) {
+    // Tampilkan metode pembayaran HANYA jika sudah ada pembayaran
+    if (paymentMethod.isNotEmpty) {
+      // Metode pembayaran
       buffer.writeln(
-        _formatLeftRight(
-          'Uang Diterima',
-          'Rp${formatCurrency(tenderedAmount)}',
-          width: 42,
-        ),
+        _formatLeftRight('Metode', paymentMethod.toUpperCase(), width: 42),
       );
 
-      if (changeAmount != null && changeAmount > 0) {
+      // Uang diterima dan kembalian (hanya untuk cash)
+      if (paymentMethod.toLowerCase() == 'cash' &&
+          tenderedAmount != null &&
+          tenderedAmount > 0) {
         buffer.writeln(
           _formatLeftRight(
-            'Kembalian',
-            'Rp${formatCurrency(changeAmount)}',
+            'Uang Diterima',
+            'Rp${formatCurrency(tenderedAmount)}',
             width: 42,
           ),
         );
+
+        if (changeAmount != null && changeAmount > 0) {
+          buffer.writeln(
+            _formatLeftRight(
+              'Kembalian',
+              'Rp${formatCurrency(changeAmount)}',
+              width: 42,
+            ),
+          );
+        }
       }
+
+      buffer.writeln('');
+      buffer.writeln('=' * 42);
+      buffer.writeln(_centerText('Pembayaran Berhasil'));
+      buffer.writeln(_centerText('Terima Kasih'));
+      buffer.writeln('=' * 42);
+    } else {
+      // Jika belum ada pembayaran (status pending)
+      buffer.writeln('=' * 42);
+      buffer.writeln(_centerText('Pesanan Sedang Diproses'));
+      buffer.writeln('=' * 42);
     }
 
-    buffer.writeln('');
-    buffer.writeln('=' * 42);
-    buffer.writeln(_centerText('Pembayaran Berhasil'));
-    buffer.writeln(_centerText('Terima Kasih'));
-    buffer.writeln('=' * 42);
     buffer.writeln('');
 
     return buffer.toString();

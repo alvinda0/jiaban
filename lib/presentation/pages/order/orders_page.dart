@@ -1541,21 +1541,28 @@ class _OrdersPageState extends State<OrdersPage> {
     String customerName = orderDetail.customerName ?? '';
     String customerPhone = orderDetail.customerPhone ?? '';
 
-    // Get payment info (tendered amount and change) from first payment method
-    double tenderedAmount = calculatedGrandTotal;
-    double changeAmount = 0;
-    String paymentMethodName = 'Cash';
+    // Get payment info (tendered amount and change) dari first payment method
+    // HANYA jika order sudah berstatus PAID (ada pembayaran)
+    double? tenderedAmount;
+    double? changeAmount;
+    String paymentMethodName = '';
 
     debugPrint(
-      '🖨️ [BILL DEBUG] paymentMethods count: ${orderDetail.paymentMethods.length}',
+      '🖨️ [BILL DEBUG] Order status: ${orderDetail.status}, paymentMethods count: ${orderDetail.paymentMethods.length}',
     );
 
-    if (orderDetail.paymentMethods.isNotEmpty) {
+    // Hanya tampilkan payment info jika order sudah dibayar (status bukan "pending")
+    final isPaid =
+        orderDetail.status != null &&
+        orderDetail.status!.toLowerCase() != 'pending' &&
+        orderDetail.paymentMethods.isNotEmpty;
+
+    if (isPaid) {
       final firstPayment = orderDetail.paymentMethods.first;
       paymentMethodName = firstPayment.method;
 
       debugPrint(
-        '🖨️ [BILL DEBUG] First payment method: ${firstPayment.method}, tenderedAmount: ${firstPayment.tenderedAmount}, changeAmount: ${firstPayment.changeAmount}',
+        '🖨️ [BILL DEBUG] Pembayaran ditemukan - method: ${firstPayment.method}, tenderedAmount: ${firstPayment.tenderedAmount}, changeAmount: ${firstPayment.changeAmount}',
       );
 
       if (firstPayment.tenderedAmount != null) {
@@ -1564,20 +1571,20 @@ class _OrdersPageState extends State<OrdersPage> {
       if (firstPayment.changeAmount != null) {
         changeAmount = firstPayment.changeAmount!.toDouble();
       }
+    } else {
+      debugPrint(
+        '🖨️ [BILL DEBUG] Status masih pending - Metode pembayaran tidak ditampilkan',
+      );
     }
 
     debugPrint(
-      '🖨️ [BILL DEBUG] Final values - paymentMethod: $paymentMethodName, tendered: $tenderedAmount, change: $changeAmount',
+      '🖨️ [BILL DEBUG] Final values - isPaid: $isPaid, paymentMethod: $paymentMethodName, tendered: $tenderedAmount, change: $changeAmount',
     );
 
+    // Format menggunakan ReceiptFormatter dengan format payment receipt
+    // Jika belum dibayar (isPaid=false), paymentMethod akan kosong dan payment info tidak ditampilkan
     debugPrint(
-      '🖨️ [BILL DEBUG] Final values - paymentMethod: $paymentMethodName, tendered: $tenderedAmount, change: $changeAmount',
-    );
-
-    // Format using ReceiptFormatter with payment receipt format
-    // This includes logo, address, phone, payment method, tendered/change fields
-    debugPrint(
-      '🖨️ [BILL FORMAT] Calling formatPaymentReceipt with: method=$paymentMethodName, tendered=$tenderedAmount, change=$changeAmount',
+      '🖨️ [BILL FORMAT] Memanggil formatPaymentReceipt dengan: method=$paymentMethodName, tendered=$tenderedAmount, change=$changeAmount',
     );
     return ReceiptFormatter.formatPaymentReceipt(
       orderId: orderDetail.orderNumber,
@@ -2008,15 +2015,35 @@ class _OrdersPageState extends State<OrdersPage> {
   // ---------------------------------------------------------------------------
 
   /// Print CHECKER + Kitchen Items dipanggil saat klik "Proses" button
+  /// Run in background tanpa await - jangan block UI
   Future<void> _printCheckerAndKitchenItems(
     String orderId,
     Map<String, dynamic> orderData,
   ) async {
     try {
       debugPrint(
-        '📋 [PRINT START] Print CHECKER + Kitchen Items untuk order: $orderId',
+        '📋 [PRINT START] Print CHECKER + Kitchen Items untuk order: $orderId (Background)',
       );
-      debugPrint('📋 Order data: ${orderData.toString()}');
+
+      // Run printing in background - jangan block UI
+      _doPrintCheckerAndKitchenItems(orderId, orderData).catchError((e) {
+        debugPrint('❌ [PRINT ERROR] Background print error: $e');
+      });
+
+      debugPrint('✅ [PRINT QUEUED] Printing queued in background');
+    } catch (e) {
+      debugPrint('❌ [PRINT ERROR] Error queuing printer: $e');
+      debugPrint('❌ [PRINT ERROR] Stack trace: ${StackTrace.current}');
+    }
+  }
+
+  /// Actual printing logic (runs in background)
+  Future<void> _doPrintCheckerAndKitchenItems(
+    String orderId,
+    Map<String, dynamic> orderData,
+  ) async {
+    try {
+      debugPrint('📋 [PRINT BG] Starting background print for order: $orderId');
 
       // Print CHECKER
       debugPrint('📋 [CHECKER] Starting checker print...');
@@ -2028,8 +2055,8 @@ class _OrdersPageState extends State<OrdersPage> {
 
       debugPrint('✅ [PRINT END] Checker + Kitchen Items printed successfully');
     } catch (e) {
-      debugPrint('❌ [PRINT ERROR] Error printing checker + kitchen: $e');
-      debugPrint('❌ [PRINT ERROR] Stack trace: ${StackTrace.current}');
+      debugPrint('❌ [PRINT BG ERROR] Background print error: $e');
+      debugPrint('❌ [PRINT BG ERROR] Stack trace: ${StackTrace.current}');
     }
   }
 

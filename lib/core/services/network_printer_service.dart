@@ -9,11 +9,14 @@ import 'package:image/image.dart' as img;
 
 class NetworkPrinterService {
   static const int defaultPort = 9100;
-  static const Duration connectionTimeout = Duration(seconds: 5);
+  static const Duration connectionTimeout = Duration(
+    seconds: 3,
+  ); // Reduced from 5s
   static const Duration sendTimeout = Duration(seconds: 10);
 
   /// Send image ke printer via network
   /// Return true jika berhasil, false jika gagal
+  /// Dengan timeout 3 detik untuk mencegah blocking
   static Future<bool> sendImageToPrinter({
     required String printerIp,
     required int printerPort,
@@ -23,13 +26,22 @@ class NetworkPrinterService {
   }) async {
     Socket? socket;
     try {
-      // Connect ke printer
+      // Connect ke printer dengan timeout 3 detik
       debugPrint('Connecting to printer at $printerIp:$printerPort');
-      socket = await Socket.connect(
-        printerIp,
-        printerPort,
-        timeout: connectionTimeout,
-      );
+      socket =
+          await Socket.connect(
+            printerIp,
+            printerPort,
+            timeout: connectionTimeout,
+          ).timeout(
+            connectionTimeout,
+            onTimeout: () {
+              debugPrint('⏱️ Connection timeout to $printerIp:$printerPort');
+              throw SocketException(
+                'Connection timeout after ${connectionTimeout.inSeconds}s',
+              );
+            },
+          );
 
       debugPrint('Connected to printer, sending image...');
 
@@ -54,10 +66,13 @@ class NetworkPrinterService {
       // Flush dan close
       await socket.flush();
 
-      debugPrint('Image sent successfully to printer');
+      debugPrint('✅ Image sent successfully to printer');
       return true;
+    } on SocketException catch (e) {
+      debugPrint('❌ Socket error sending to $printerIp: $e');
+      return false;
     } catch (e) {
-      debugPrint('Error sending image to printer: $e');
+      debugPrint('❌ Error sending image to printer: $e');
       return false;
     } finally {
       await socket?.close();
@@ -197,18 +212,27 @@ class NetworkPrinterService {
     return commands;
   }
 
-  /// Test connection ke printer
+  /// Test connection ke printer (faster timeout: 2 seconds)
   static Future<bool> testPrinterConnection({
     required String printerIp,
     required int printerPort,
   }) async {
     Socket? socket;
     try {
-      socket = await Socket.connect(
-        printerIp,
-        printerPort,
-        timeout: const Duration(seconds: 2),
-      );
+      socket =
+          await Socket.connect(
+            printerIp,
+            printerPort,
+            timeout: const Duration(seconds: 2),
+          ).timeout(
+            const Duration(seconds: 2),
+            onTimeout: () {
+              debugPrint(
+                '⏱️ Test connection timeout to $printerIp:$printerPort',
+              );
+              throw SocketException('Test connection timeout');
+            },
+          );
 
       // Send test command
       socket.add(_initializePrinterCommands());
@@ -217,9 +241,12 @@ class NetworkPrinterService {
       await socket.flush();
       await Future.delayed(const Duration(milliseconds: 500));
 
+      debugPrint(
+        '✅ Printer test connection successful: $printerIp:$printerPort',
+      );
       return true;
     } catch (e) {
-      debugPrint('Printer connection test failed: $e');
+      debugPrint('❌ Printer connection test failed: $printerIp - $e');
       return false;
     } finally {
       await socket?.close();

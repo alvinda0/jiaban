@@ -54,10 +54,16 @@ class CheckerFormatter {
     buffer.writeln(_padRight(dashLine, largeCharWidth));
     buffer.writeln(textNormal);
 
-    // Item detail
+    // Item detail - wrap product name properly jika terlalu panjang
     buffer.writeln('');
     buffer.writeln(textLargeSize);
-    buffer.writeln(_padRight('$quantity $displayProductName', largeCharWidth));
+
+    final itemLine = '$quantity $displayProductName';
+    final itemLines = _wrapText(itemLine, largeCharWidth - 2);
+    for (final line in itemLines) {
+      buffer.writeln(_padRight(line, largeCharWidth));
+    }
+
     buffer.writeln(textNormal);
 
     // Add variants jika ada @ large font

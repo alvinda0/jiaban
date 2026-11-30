@@ -36,6 +36,8 @@ import '../../../data/repositories/printer_repository.dart';
 import '../../../core/services/receipt_formatter.dart';
 import '../../../data/models/user_response.dart';
 import '../../../core/network/dio_client.dart';
+import '../../widgets/payment_modal.dart';
+import '../../../data/models/printer/printer_config.dart';
 
 class CreateOrderPage extends StatefulWidget {
   const CreateOrderPage({super.key});
@@ -1134,21 +1136,20 @@ class _CreateOrderPageState extends State<CreateOrderPage> {
         Navigator.of(context).pop();
 
         // Print in background without blocking UI
-        _printAdminReceipt(orderId, isOpenBill: true)
+        // Gunakan _printPaymentReceipt dengan PaymentMethod kosong untuk pending orders
+        _printPaymentReceipt(
+              orderId,
+              PaymentMethod('', 'Pesanan Sedang Diproses', Icons.receipt),
+              0,
+              0,
+              0,
+              billType: 'OPEN_BILL',
+            )
             .then((_) {
               debugPrint('✅ OPEN BILL printed in background');
             })
             .catchError((e) {
               debugPrint('❌ Background print error: $e');
-            });
-
-        // Auto-print ke printer kasir LAN
-        _autoPrintToLanPrinter(orderId, orderDataResponse)
-            .then((_) {
-              debugPrint('✅ Kasir receipt printed');
-            })
-            .catchError((e) {
-              debugPrint('⚠️ Auto-print error: $e');
             });
 
         // Removed: listenForOrderStatusChanges() - no longer needed
@@ -1159,11 +1160,8 @@ class _CreateOrderPageState extends State<CreateOrderPage> {
         // Skip success dialog, just show snackbar and clear form
         _clearForm();
 
-        // Auto-refresh products after successful order creation
-        if (mounted) {
-          context.read<ProductBloc>().add(const LoadProducts());
-          debugPrint('🔄 Products refreshed after successful order creation');
-        }
+        // Note: Auto-refresh removed to prevent BLoC emit errors
+        // Products refresh will happen on next manual action or page reload
 
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -1528,355 +1526,385 @@ class _CreateOrderPageState extends State<CreateOrderPage> {
     );
   }
 
-  // Auto-print ke printer kasir LAN dengan convert ke image dulu
-  // Auto-print ke printer kasir LAN (text biasa, tanpa convert ke image)
-  Future<void> _autoPrintToLanPrinter(
+  /// Print receipt menggunakan format _printPaymentReceipt yang sama dengan orders_page
+  Future<void> _printPaymentReceipt(
     String orderId,
-    Map<String, dynamic> orderData,
-  ) async {
+    PaymentMethod method,
+    double amount,
+    double received,
+    double changeAmount, {
+    String? billType,
+  }) async {
     try {
       final printerRepo = PrinterRepository();
+
+      // Get cashier printer
       final cashierPrinter = await printerRepo.getCashierPrinter();
-
-      if (cashierPrinter == null) {
-        debugPrint('ℹ️ Tidak ada printer kasir LAN yang tersimpan');
+      if (cashierPrinter == null || !cashierPrinter.isEnabled) {
+        debugPrint('⚠️ Cashier printer tidak tersedia');
         return;
       }
 
-      if (!cashierPrinter.isEnabled) {
-        debugPrint('ℹ️ Printer kasir LAN tidak aktif');
-        return;
+      // Get store details for receipt header
+      String? storeAddress;
+      String? storePhone;
+      String? storeLogoUrl;
+      String storeName = '';
+      try {
+        final storeRepo = StoreRepository(dioClient: DioClient());
+        final store = await storeRepo.getStoreDetails();
+        storeName = store.name ?? '';
+        storeAddress = store.address;
+        storePhone = store.phone;
+        storeLogoUrl = store.logoUrl;
+      } catch (e) {
+        debugPrint('⚠️ Could not fetch store details: $e');
       }
 
-      // Persiapkan data items dari response create order (bukan dari _cart)
-      List<CartItemData> items = [];
-      if (orderData['items'] != null &&
-          (orderData['items'] as List).isNotEmpty) {
-        items = (orderData['items'] as List).map((item) {
-          // Extract variants jika ada
-          List<Map<String, dynamic>>? variants;
-          if (item['variants'] != null &&
-              (item['variants'] as List).isNotEmpty) {
-            variants = (item['variants'] as List).map((v) {
-              return {
-                'group_name': v['group_name'],
-                'option_name': v['option_name'],
-              };
-            }).toList();
-          }
-
-          return CartItemData(
-            name: item['product_name'] ?? 'Unknown',
-            quantity: item['qty'] ?? 0,
-            price: double.tryParse(item['unit_price']?.toString() ?? '0') ?? 0,
-            notes: item['notes'],
-            variants: variants,
-          );
-        }).toList();
-      }
-
-      // Extract subtotal, service charge, tax, discount dari response
+      // Fetch order detail to get items and financial info
       double subtotal = 0;
+      double discount = 0;
       double serviceCharge = 0;
       double tax = 0;
-      double discount = 0;
-      double grandTotal = 0;
+      List<CartItemData>? cartItems;
 
-      if (orderData['subtotal'] != null) {
-        subtotal =
-            double.tryParse(orderData['subtotal']?.toString() ?? '0') ?? 0;
-      }
-      if (orderData['service_charge_total'] != null) {
-        serviceCharge =
-            double.tryParse(
-              orderData['service_charge_total']?.toString() ?? '0',
-            ) ??
-            0;
-      }
-      if (orderData['tax_total'] != null) {
-        tax = double.tryParse(orderData['tax_total']?.toString() ?? '0') ?? 0;
-      }
-      if (orderData['discount_total'] != null) {
-        discount =
-            double.tryParse(orderData['discount_total']?.toString() ?? '0') ??
-            0;
-      }
-      if (orderData['grand_total'] != null) {
-        grandTotal =
-            double.tryParse(orderData['grand_total']?.toString() ?? '0') ?? 0;
-      }
+      try {
+        final orderRepo = context.read<OrderRepository>();
+        final orderResponse = await orderRepo.getOrderDetail(orderId);
+        final orderData = orderResponse['data'];
 
-      // Calculate promo discount menggunakan subtotal
-      double promoDiscount = 0;
-
-      // Format receipt using ReceiptFormatter
-      Store? storeInfo;
-      if (mounted) {
-        try {
-          final dioClient = context.read<DioClient>();
-          final storeRepository = StoreRepository(dioClient: dioClient);
-          storeInfo = await storeRepository.getStoreDetails();
-        } catch (e) {
-          debugPrint('⚠️ Error fetching store info: $e');
-        }
-      }
-
-      final receiptText = ReceiptFormatter.formatCashierReceipt(
-        orderId: orderData['order_number'] ?? orderId,
-        orderTime: DateTime.now(),
-        tableNumber: orderData['table_number']?.toString(),
-        customerName: orderData['customer_name'],
-        customerPhone: orderData['customer_phone'],
-        orderMethod:
-            orderData['order_type']?.toString().toUpperCase() ?? 'DINE_IN',
-        items: items,
-        subtotal: subtotal,
-        serviceCharge: serviceCharge,
-        tax: tax,
-        discount: discount,
-        promoDiscount: promoDiscount,
-        grandTotal: grandTotal,
-        storeName: storeInfo?.name,
-        storeAddress: storeInfo?.address,
-        storePhone: storeInfo?.phone,
-        logoUrl: storeInfo?.logoUrl,
-        billStatus: 'OPEN BILL',
-      );
-
-      // Convert to ESC/POS (text biasa, tanpa image conversion)
-      final List<int> escPos = [];
-      escPos.addAll([0x1B, 0x40]); // ESC @ - Initialize
-
-      // Extract logo URL from receipt text if present
-      String? logoUrl;
-      if (receiptText.contains('[IMAGE_START]')) {
-        final startIdx =
-            receiptText.indexOf('[IMAGE_START]') + '[IMAGE_START]'.length;
-        final endIdx = receiptText.indexOf('[IMAGE_END]');
-        if (endIdx > startIdx) {
-          logoUrl = receiptText.substring(startIdx, endIdx).trim();
-        }
-      }
-
-      // Process logo image jika ada
-      if (logoUrl != null && logoUrl.isNotEmpty) {
-        try {
-          debugPrint('🖼️ Downloading logo from: $logoUrl');
-
-          // Center align before logo
-          escPos.addAll([0x1B, 0x61, 0x01]); // ESC a 1 - Center alignment
-
-          final imageBytes =
-              await ReceiptFormatter.downloadAndConvertImageToEscPos(logoUrl);
-          if (imageBytes.isNotEmpty) {
-            escPos.addAll(imageBytes);
-            debugPrint(
-              '✅ Logo image converted to ESC/POS: ${imageBytes.length} bytes',
+        // Convert items to CartItemData
+        cartItems = [];
+        if (orderData['items'] != null &&
+            (orderData['items'] as List).isNotEmpty) {
+          cartItems = (orderData['items'] as List).map((item) {
+            return CartItemData(
+              name: item['product_name'] ?? '',
+              quantity: item['qty'] ?? 1,
+              price:
+                  double.tryParse(item['unit_price']?.toString() ?? '0') ?? 0,
+              variants: item['variants'] != null
+                  ? (item['variants'] as List).map((v) {
+                      return {
+                        'option_name':
+                            '${v['group_name']}: ${v['option_name']}',
+                      };
+                    }).toList()
+                  : null,
             );
-          }
-        } catch (e) {
-          debugPrint('⚠️ Error processing logo image: $e');
+          }).toList();
         }
+
+        // Get financial info
+        if (orderData['subtotal'] != null) {
+          subtotal =
+              double.tryParse(orderData['subtotal']?.toString() ?? '0') ?? 0;
+        }
+        if (orderData['discount_total'] != null) {
+          discount =
+              double.tryParse(orderData['discount_total']?.toString() ?? '0') ??
+              0;
+        }
+
+        // Get taxes and service charge dari API
+        double scRate = 0;
+        double taxRate = 0;
+
+        if (orderData['taxes'] != null &&
+            (orderData['taxes'] as List).isNotEmpty) {
+          for (var taxItem in orderData['taxes']) {
+            final nameLower = (taxItem['tax_name'] ?? '')
+                .toString()
+                .toLowerCase();
+            if (nameLower.contains('service') ||
+                nameLower.contains('sc') ||
+                nameLower.contains('service charge')) {
+              serviceCharge +=
+                  double.tryParse(taxItem['amount']?.toString() ?? '0') ?? 0;
+              scRate +=
+                  double.tryParse(taxItem['rate']?.toString() ?? '0') ?? 0;
+            } else {
+              tax += double.tryParse(taxItem['amount']?.toString() ?? '0') ?? 0;
+              taxRate +=
+                  double.tryParse(taxItem['rate']?.toString() ?? '0') ?? 0;
+            }
+          }
+        }
+
+        // Extract order info for receipt
+        final orderNumber = orderData['order_number'] ?? orderId;
+        final orderMethod =
+            orderData['order_type']?.toString().toUpperCase() ?? 'DINE_IN';
+        final tableNumber = orderData['table_number']?.toString();
+        final customerName = orderData['customer_name'];
+        final customerPhone = orderData['customer_phone'];
+
+        // Format receipt - either as bill (Open Bill) or payment receipt
+        String receiptText;
+
+        if (billType != null) {
+          // For Open Bill, use formatPaymentReceipt without payment method if pending
+          final isPending =
+              orderData['status'] != null &&
+              orderData['status'].toString().toLowerCase() == 'pending';
+
+          // Recalculate SC and Tax jika discount > 0
+          double recalculatedSC = serviceCharge;
+          double recalculatedTax = tax;
+
+          if (discount > 0 && (scRate > 0 || taxRate > 0)) {
+            final baseAfterDiscount = subtotal - discount;
+
+            if (scRate > 0) {
+              recalculatedSC = baseAfterDiscount * (scRate / 100);
+            }
+
+            if (taxRate > 0) {
+              final baseForTax = baseAfterDiscount + recalculatedSC;
+              recalculatedTax = baseForTax * (taxRate / 100);
+            }
+          }
+
+          final grandTotal =
+              double.tryParse(orderData['grand_total']?.toString() ?? '0') ?? 0;
+
+          receiptText = ReceiptFormatter.formatPaymentReceipt(
+            orderId: orderNumber,
+            paymentTime: DateTime.now(),
+            totalAmount: grandTotal,
+            paymentMethod: isPending ? '' : method.label,
+            storeName: storeName,
+            storeAddress: storeAddress,
+            storePhone: storePhone,
+            logoUrl: storeLogoUrl,
+            orderMethod: orderMethod,
+            tableNumber: tableNumber,
+            customerName: customerName,
+            customerPhone: customerPhone,
+            items: cartItems,
+            subtotal: subtotal,
+            discount: discount,
+            serviceCharge: recalculatedSC,
+            tax: recalculatedTax,
+            tenderedAmount: null,
+            changeAmount: null,
+          );
+        } else {
+          // Format as payment receipt (normal payment)
+          double recalculatedSC = serviceCharge;
+          double recalculatedTax = tax;
+
+          if (discount > 0 && (scRate > 0 || taxRate > 0)) {
+            final baseAfterDiscount = subtotal - discount;
+
+            if (scRate > 0) {
+              recalculatedSC = baseAfterDiscount * (scRate / 100);
+            }
+
+            if (taxRate > 0) {
+              final baseForTax = baseAfterDiscount + recalculatedSC;
+              recalculatedTax = baseForTax * (taxRate / 100);
+            }
+          }
+
+          final grandTotal =
+              double.tryParse(orderData['grand_total']?.toString() ?? '0') ?? 0;
+
+          receiptText = ReceiptFormatter.formatPaymentReceipt(
+            orderId: orderNumber,
+            paymentTime: DateTime.now(),
+            totalAmount: grandTotal,
+            paymentMethod: method.label,
+            storeName: storeName,
+            storeAddress: storeAddress,
+            storePhone: storePhone,
+            logoUrl: storeLogoUrl,
+            orderMethod: orderMethod,
+            tableNumber: tableNumber,
+            customerName: customerName,
+            customerPhone: customerPhone,
+            items: cartItems,
+            subtotal: subtotal,
+            discount: discount,
+            serviceCharge: recalculatedSC,
+            tax: recalculatedTax,
+            tenderedAmount: received,
+            changeAmount: changeAmount,
+          );
+        }
+
+        // Convert to printer bytes (with image support for logo)
+        debugPrint('🖨️ Converting payment receipt to ESC/POS format...');
+        final data = await _textToPrinterBytesWithImage(receiptText);
+
+        // Send to printer
+        debugPrint(
+          '🖨️ [PAYMENT RECEIPT] Sending to ${cashierPrinter.name}...',
+        );
+        final success = await _sendToKitchenPrinter(cashierPrinter, data);
+
+        if (success) {
+          debugPrint(
+            '✅ [PAYMENT RECEIPT] Printed successfully to ${cashierPrinter.name}',
+          );
+        } else {
+          debugPrint(
+            '❌ [PAYMENT RECEIPT] Failed to print to ${cashierPrinter.name}',
+          );
+        }
+      } catch (e) {
+        debugPrint('⚠️ Could not fetch order details: $e');
       }
-
-      // Add receipt text (without image markers)
-      final cleanReceiptText = receiptText.replaceAll(
-        RegExp(r'\[IMAGE_START\].*?\[IMAGE_END\]', dotAll: true),
-        '',
-      );
-
-      escPos.addAll(cleanReceiptText.codeUnits);
-      escPos.addAll([0x0A, 0x0A, 0x0A]); // Line feeds
-      escPos.addAll([0x1D, 0x56, 0x00]); // GS V 0 - Cut paper
-
-      // Send to printer
-      final socket = await Socket.connect(
-        cashierPrinter.ip,
-        int.parse(cashierPrinter.port),
-        timeout: const Duration(seconds: 2),
-      );
-
-      socket.add(escPos);
-      await socket.flush();
-      await socket.close();
-
-      debugPrint(
-        '✅ Order berhasil dicetak ke printer LAN: ${cashierPrinter.name}',
-      );
     } catch (e) {
-      debugPrint('⚠️ Error print ke LAN printer: $e');
+      debugPrint('❌ Error printing receipt: $e');
+      rethrow;
     }
   }
 
-  /// Convert image ke ESC/POS bitmap commands - REMOVED (use image printing in orders_page instead)
+  /// Send data ke kitchen printer via socket
+  Future<bool> _sendToKitchenPrinter(
+    PrinterConfig printer,
+    List<int> data,
+  ) async {
+    Socket? socket;
 
-  Future<void> _printAdminReceipt(
-    String orderId, {
-    bool isOpenBill = false,
-  }) async {
     try {
-      debugPrint('🖨️ Starting auto-print for order: $orderId');
-
-      // 1. Get order details dari response
-      if (!mounted) return;
-      final orderRepository = context.read<OrderRepository>();
-      final orderResponse = await orderRepository.getOrderDetail(orderId);
-      final orderData = orderResponse['data'];
-
-      // 2. Get printer config dari SharedPreferences
-      final prefs = await SharedPreferences.getInstance();
-      final savedPrintersJson = prefs.getString('connected_printers');
-
-      if (savedPrintersJson == null) {
-        debugPrint('⚠️ No printers saved in SharedPreferences');
-        return;
-      }
-
-      final List<dynamic> savedList = jsonDecode(savedPrintersJson);
-      final cashierPrinter = savedList.firstWhere(
-        (p) => p['role'] == 'Printer Kasir' || p['role'] == 'Admin',
-        orElse: () => null,
-      );
-
-      if (cashierPrinter == null) {
-        debugPrint('⚠️ No Printer Kasir found in saved printers');
-        return;
-      }
-
-      // 3. Get store info (logo, alamat, no HP) dari store API
-      if (!mounted) return;
-      Store? storeInfo;
-      try {
-        final dioClient = context.read<DioClient>();
-        final storeRepository = StoreRepository(dioClient: dioClient);
-        storeInfo = await storeRepository.getStoreDetails();
-        debugPrint('✅ Store info fetched: ${storeInfo?.name}');
-      } catch (e) {
-        debugPrint('⚠️ Error fetching store info: $e');
-        // Tetap lanjut print meski gagal get store info
-      }
-
-      // 4. Prepare items from order data
-      List<CartItemData> items = [];
-      if (orderData['items'] != null &&
-          (orderData['items'] as List).isNotEmpty) {
-        items = (orderData['items'] as List).map((item) {
-          return CartItemData(
-            name: item['product_name'] ?? '',
-            quantity: item['quantity'] ?? 1,
-            price: double.tryParse(item['unit_price']?.toString() ?? '0') ?? 0,
-            notes: item['note'],
-          );
-        }).toList();
-      }
-
-      // 5. Extract amounts
-      double subtotal = 0;
-      double serviceCharge = 0;
-      double tax = 0;
-      double discount = 0;
-      double grandTotal = 0;
-
-      if (orderData['amounts'] != null) {
-        final amounts = orderData['amounts'] as Map<String, dynamic>;
-        subtotal = double.tryParse(amounts['subtotal']?.toString() ?? '0') ?? 0;
-        serviceCharge =
-            double.tryParse(amounts['service_charge']?.toString() ?? '0') ?? 0;
-        tax = double.tryParse(amounts['tax']?.toString() ?? '0') ?? 0;
-        discount = double.tryParse(amounts['discount']?.toString() ?? '0') ?? 0;
-        grandTotal =
-            double.tryParse(amounts['grand_total']?.toString() ?? '0') ?? 0;
-      }
-
-      // 6. Format receipt using ReceiptFormatter dengan store info
-      final receiptText = ReceiptFormatter.formatCashierReceipt(
-        orderId: orderData['order_number'] ?? orderId, // ← Gunakan order_number
-        orderTime: DateTime.now(),
-        tableNumber: orderData['table_number']?.toString(),
-        customerName: orderData['customer_name'], // ← Null jika tidak ada
-        customerPhone: orderData['customer_phone'], // ← Null jika tidak ada
-        orderMethod:
-            orderData['order_type']?.toString().toUpperCase() ?? 'DINE_IN',
-        items: items,
-        subtotal: subtotal,
-        serviceCharge: serviceCharge,
-        tax: tax,
-        discount: discount,
-        promoDiscount: 0, // TODO: ekstrak dari order data jika ada
-        grandTotal: grandTotal,
-        storeName: storeInfo?.name,
-        storeAddress: storeInfo?.address,
-        storePhone: storeInfo?.phone,
-        logoUrl: storeInfo?.logoUrl,
-        billStatus: 'OPEN BILL', // ← Always OPEN BILL saat create order
-      );
-
-      // 7. Convert to ESC/POS dan kirim ke printer LAN
-      final List<int> escPos = [];
-      escPos.addAll([0x1B, 0x40]); // ESC @ - Initialize
-
-      // Extract logo URL from receipt text if present
-      String? logoUrl;
-      if (receiptText.contains('[IMAGE_START]')) {
-        final startIdx =
-            receiptText.indexOf('[IMAGE_START]') + '[IMAGE_START]'.length;
-        final endIdx = receiptText.indexOf('[IMAGE_END]');
-        if (endIdx > startIdx) {
-          logoUrl = receiptText.substring(startIdx, endIdx).trim();
-        }
-      }
-
-      // Process logo image jika ada
-      if (logoUrl != null && logoUrl.isNotEmpty) {
-        try {
-          debugPrint('🖼️ Downloading logo from: $logoUrl');
-
-          // Center align before logo
-          escPos.addAll([0x1B, 0x61, 0x01]); // ESC a 1 - Center alignment
-
-          final imageBytes =
-              await ReceiptFormatter.downloadAndConvertImageToEscPos(logoUrl);
-          if (imageBytes.isNotEmpty) {
-            escPos.addAll(imageBytes);
-            debugPrint(
-              '✅ Logo image converted to ESC/POS: ${imageBytes.length} bytes',
-            );
-          }
-        } catch (e) {
-          debugPrint('⚠️ Error processing logo image: $e');
-        }
-      }
-
-      // Add receipt text (without image markers) and center align
-      escPos.addAll([0x1B, 0x61, 0x01]); // ESC a 1 - Center align
-
-      final cleanReceiptText = receiptText.replaceAll(
-        RegExp(r'\[IMAGE_START\].*?\[IMAGE_END\]', dotAll: true),
-        '',
-      );
-
-      escPos.addAll(cleanReceiptText.codeUnits);
-
-      escPos.addAll([0x0A, 0x0A, 0x0A]); // Line feeds
-      escPos.addAll([0x1D, 0x56, 0x00]); // GS V 0 - Cut paper
-
-      // Send to LAN printer
-      final socket = await Socket.connect(
-        cashierPrinter['ip'] as String,
-        int.parse(cashierPrinter['port'].toString()),
-        timeout: const Duration(seconds: 2),
-      );
-
-      socket.add(escPos);
-      await socket.flush();
-      await socket.close();
-
       debugPrint(
-        '✅ Order berhasil dicetak ke printer LAN: ${cashierPrinter['name']}',
+        '🔌 [SOCKET] Connecting to ${printer.name} at ${printer.ip}:${printer.port}',
       );
+
+      socket = await Socket.connect(
+        printer.ip,
+        int.parse(printer.port),
+        timeout: const Duration(seconds: 5),
+      );
+
+      debugPrint('🔌 [SOCKET] ✅ Connected successfully');
+      debugPrint('🔌 [SOCKET] Sending ${data.length} bytes...');
+
+      socket.add(data);
+      await socket.flush();
+
+      debugPrint('🔌 [SOCKET] ✅ Data sent and flushed');
+
+      await socket.close();
+      debugPrint('🔌 [SOCKET] ✅ Socket closed');
+
+      return true;
     } catch (e) {
-      debugPrint('⚠️ Error auto-print: $e');
+      debugPrint(
+        '❌ [SOCKET ERROR] Error connecting/sending to ${printer.name} (${printer.ip}:${printer.port}): $e',
+      );
+      debugPrint('❌ [SOCKET ERROR] Stack trace: ${StackTrace.current}');
+      return false;
+    } finally {
+      socket?.destroy();
     }
+  }
+
+  /// Convert text ke bytes untuk thermal printer (ESC/POS commands) - async version with image support
+  Future<List<int>> _textToPrinterBytesWithImage(String text) async {
+    const esc = 0x1B;
+    const gs = 0x1D;
+    final List<int> bytes = [];
+
+    // ESC @ - Initialize
+    bytes.addAll([esc, 0x40]);
+
+    // ESC ! - Select print mode
+    bytes.addAll([esc, 0x21, 0x00]); // Normal mode
+
+    // Parse text and handle IMAGE markers
+    final lines = text.split('\n');
+    bool inImageBlock = false;
+    String? logoUrl;
+    List<String> textLines = [];
+
+    for (final line in lines) {
+      if (line.contains('[IMAGE_START]')) {
+        inImageBlock = true;
+      } else if (line.contains('[IMAGE_END]')) {
+        inImageBlock = false;
+      } else if (inImageBlock && logoUrl == null) {
+        logoUrl = line.trim();
+      } else if (!inImageBlock) {
+        textLines.add(line);
+      }
+    }
+
+    // Process logo image if found
+    if (logoUrl != null && logoUrl.isNotEmpty) {
+      debugPrint('🖼️ Downloading logo from: $logoUrl');
+
+      // Center align before logo
+      bytes.addAll([esc, 0x61, 0x01]); // ESC a 1 - Center alignment
+
+      final imageBytes = await ReceiptFormatter.downloadAndConvertImageToEscPos(
+        logoUrl,
+      );
+      if (imageBytes.isNotEmpty) {
+        bytes.addAll(imageBytes);
+        // Add line feed after image
+        bytes.add(0x0A);
+        bytes.add(0x0A);
+      }
+
+      // Back to left align
+      bytes.addAll([esc, 0x61, 0x00]); // ESC a 0 - Left alignment
+    }
+
+    // Add text content
+    final cleanText = textLines.join('\n');
+    bytes.addAll(const Utf8Encoder().convert(cleanText));
+
+    // GS V - Cut paper
+    bytes.addAll([gs, 0x56, 0x00]); // Partial cut
+
+    // ESC m - Buzzer
+    bytes.addAll([esc, 0x69]); // Optional beep
+
+    return bytes;
+  }
+
+  /// Convert text ke bytes untuk thermal printer (ESC/POS commands) - sync version without image
+  List<int> _textToPrinterBytes(String text) {
+    const esc = 0x1B;
+    const gs = 0x1D;
+
+    final List<int> bytes = [];
+
+    // ESC @ - Initialize
+    bytes.addAll([esc, 0x40]);
+
+    // ESC ! - Select print mode
+    bytes.addAll([esc, 0x21, 0x00]); // Normal mode
+
+    // Set line spacing ke default (30 dots)
+    bytes.addAll([esc, 0x32]); // ESC 2 - Default line spacing
+
+    // Remove image markers from text
+    String cleanText = text;
+    cleanText = cleanText.replaceAll(
+      RegExp(r'\[IMAGE_START\].*?\[IMAGE_END\]', dotAll: true),
+      '',
+    );
+
+    // Add text content
+    bytes.addAll(cleanText.codeUnits);
+
+    // Lebih banyak line feed untuk memastikan semua tercetak
+    for (int i = 0; i < 10; i++) {
+      bytes.add(0x0A); // LF - 10x line feed untuk jarak cukup
+    }
+
+    // Cut paper (if supported)
+    bytes.addAll([gs, 0x56, 0x00]); // GS V 0 - Full cut
+
+    debugPrint(
+      '🔡 [BYTES] ESC/POS byte conversion: ${text.length} chars → ${bytes.length} bytes',
+    );
+
+    return bytes;
   }
 
   void _showLanguageDialog() {
