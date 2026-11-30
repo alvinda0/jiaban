@@ -5,7 +5,7 @@ import '../../../../data/models/order/order_response.dart';
 import '../utils/order_helpers.dart';
 
 /// Tabel daftar pesanan beserta tombol aksi per baris.
-class OrdersDataTable extends StatelessWidget {
+class OrdersDataTable extends StatefulWidget {
   final List<Order> orders;
   final bool isMergeMode;
   final Set<String> selectedOrderIds;
@@ -41,6 +41,25 @@ class OrdersDataTable extends StatelessWidget {
     this.isCaptain = false,
   });
 
+  @override
+  State<OrdersDataTable> createState() => _OrdersDataTableState();
+}
+
+class _OrdersDataTableState extends State<OrdersDataTable> {
+  late ScrollController _verticalScrollController;
+
+  @override
+  void initState() {
+    super.initState();
+    _verticalScrollController = ScrollController();
+  }
+
+  @override
+  void dispose() {
+    _verticalScrollController.dispose();
+    super.dispose();
+  }
+
   static const _headerStyle = TextStyle(
     fontWeight: FontWeight.bold,
     fontSize: 12,
@@ -55,35 +74,36 @@ class OrdersDataTable extends StatelessWidget {
       decimalDigits: 0,
     );
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        return SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minWidth: constraints.maxWidth),
-            child: DataTable(
-              headingRowHeight: 40,
-              dataRowMinHeight: 50,
-              dataRowMaxHeight: 50,
-              columnSpacing: 16,
-              horizontalMargin: 16,
-              headingRowColor: WidgetStateProperty.all(Colors.grey[200]),
-              columns: [
-                if (isMergeMode) _column('Pilih'),
-                _column('No. Pesanan'),
-                _column('Meja'),
-                _column('Customer'),
-                _column('Status Pesanan'),
-                _column('Status Masakan'),
-                _column('Metode Pembayaran'),
-                _column('Total'),
-                _column('Action'),
-              ],
-              rows: orders.map((o) => _buildRow(o, currencyFormat)).toList(),
-            ),
-          ),
-        );
-      },
+    return RawScrollbar(
+      controller: _verticalScrollController,
+      thumbVisibility: true,
+      trackVisibility: true,
+      thickness: 8,
+      radius: const Radius.circular(4),
+      child: SingleChildScrollView(
+        controller: _verticalScrollController,
+        scrollDirection: Axis.vertical,
+        child: DataTable(
+          headingRowHeight: 40,
+          dataRowMinHeight: 50,
+          dataRowMaxHeight: 50,
+          columnSpacing: 16,
+          horizontalMargin: 16,
+          headingRowColor: WidgetStateProperty.all(Colors.grey[200]),
+          columns: [
+            if (widget.isMergeMode) _column('Pilih'),
+            _column('No. Pesanan'),
+            _column('Meja'),
+            _column('Customer'),
+            _column('Status Pesanan'),
+            _column('Status Masakan'),
+            _column('Metode Pembayaran'),
+            _column('Total'),
+            _column('Action'),
+          ],
+          rows: widget.orders.map((o) => _buildRow(o, currencyFormat)).toList(),
+        ),
+      ),
     );
   }
 
@@ -93,7 +113,7 @@ class OrdersDataTable extends StatelessWidget {
   DataRow _buildRow(Order order, NumberFormat currencyFormat) {
     final hasPaidPayment = order.paymentMethods.any((p) => p.status == 'PAID');
     final canBeMerged = !hasPaidPayment && order.dishStatus != 'CANCELLED';
-    final isSelected = selectedOrderIds.contains(order.id);
+    final isSelected = widget.selectedOrderIds.contains(order.id);
 
     // Order status (pending, processing, completed, etc.) - gunakan OrderHelpers untuk konsistensi
     final orderStatus = order.status.toUpperCase();
@@ -118,12 +138,12 @@ class OrdersDataTable extends StatelessWidget {
         (states) => isSelected ? Colors.blue[50] : null,
       ),
       cells: [
-        if (isMergeMode)
+        if (widget.isMergeMode)
           DataCell(
             Checkbox(
               value: isSelected,
               onChanged: canBeMerged
-                  ? (_) => onToggleSelection(order.id)
+                  ? (_) => widget.onToggleSelection(order.id)
                   : null,
             ),
           ),
@@ -217,7 +237,7 @@ class OrdersDataTable extends StatelessWidget {
   }
 
   Widget _buildActions(Order order, bool hasPaidPayment) {
-    final isProcessing = processingOrders.contains(order.id);
+    final isProcessing = widget.processingOrders.contains(order.id);
     final canProcess = order.status.toLowerCase() == 'pending';
     final isPaidStatus = order.status.toLowerCase() == 'paid';
     final isVoid = order.status.toLowerCase() == 'void';
@@ -226,7 +246,7 @@ class OrdersDataTable extends StatelessWidget {
     // 1. Order can be split (not paid yet) OR
     // 2. Order is already split (to view/edit splits)
     final showSplitButton =
-        onSplit != null && (!hasPaidPayment || order.isSplit);
+        widget.onSplit != null && (!hasPaidPayment || order.isSplit);
 
     // If order is void, hide all action buttons except Detail (for viewing)
     if (isVoid) {
@@ -235,7 +255,7 @@ class OrdersDataTable extends StatelessWidget {
           _actionButton(
             label: 'Detail',
             color: Colors.grey[600]!,
-            onPressed: () => onDetail(order.id),
+            onPressed: () => widget.onDetail(order.id),
           ),
           const SizedBox(width: 4),
           Container(
@@ -262,14 +282,14 @@ class OrdersDataTable extends StatelessWidget {
         _actionButton(
           label: 'Detail',
           color: Colors.blue[600]!,
-          onPressed: () => onDetail(order.id),
+          onPressed: () => widget.onDetail(order.id),
         ),
         const SizedBox(width: 4),
         if (canProcess)
           _actionButton(
             label: 'Proses',
             color: Colors.blue[600]!,
-            onPressed: isProcessing ? null : () => onProcess(order.id),
+            onPressed: isProcessing ? null : () => widget.onProcess(order.id),
             child: isProcessing
                 ? const SizedBox(
                     width: 16,
@@ -287,21 +307,21 @@ class OrdersDataTable extends StatelessWidget {
           _actionButton(
             label: 'Item',
             color: Colors.indigo[600]!,
-            onPressed: () => onEditItems?.call(order.id),
+            onPressed: () => widget.onEditItems?.call(order.id),
           ),
         const SizedBox(width: 4),
         if (!hasPaidPayment)
           _actionButton(
             label: 'Bayar',
             color: Colors.green[600]!,
-            onPressed: () => onPay(order.id),
+            onPressed: () => widget.onPay(order.id),
           ),
         const SizedBox(width: 4),
-        if (hasPaidPayment && !isPaidStatus && onComplete != null)
+        if (hasPaidPayment && !isPaidStatus && widget.onComplete != null)
           _actionButton(
             label: 'Selesai',
             color: Colors.orange[600]!,
-            onPressed: () => onComplete!(order.id),
+            onPressed: () => widget.onComplete!(order.id),
           ),
         const SizedBox(width: 4),
         // Show "Split Bill" button:
@@ -311,7 +331,7 @@ class OrdersDataTable extends StatelessWidget {
           _actionButton(
             label: order.isSplit ? 'Split Bill' : 'Split',
             color: Colors.purple[600]!,
-            onPressed: () => onSplit!(order.id),
+            onPressed: () => widget.onSplit!(order.id),
           ),
         const SizedBox(width: 4),
         // Hide "Meja" button if order is fully paid
@@ -319,19 +339,19 @@ class OrdersDataTable extends StatelessWidget {
           _actionButton(
             label: 'Meja',
             color: Colors.teal[600]!,
-            onPressed: () => onTransfer(order.id, order.tableNumber),
+            onPressed: () => widget.onTransfer(order.id, order.tableNumber),
           ),
         const SizedBox(width: 4),
         // Cancel order button - only for Captain and unpaid orders
-        if (isCaptain && !hasPaidPayment && onCancelOrder != null)
+        if (widget.isCaptain && !hasPaidPayment && widget.onCancelOrder != null)
           _actionButton(
             label: 'Batalkan',
             color: Colors.red[600]!,
-            onPressed: () => onCancelOrder!(order.id),
+            onPressed: () => widget.onCancelOrder!(order.id),
           ),
         const SizedBox(width: 4),
         // Print button - untuk print Open Bill atau Close Bill
-        if (onPrint != null)
+        if (widget.onPrint != null)
           _actionButton(
             label: 'Print',
             color: Colors.amber[700]!,
@@ -343,7 +363,7 @@ class OrdersDataTable extends StatelessWidget {
 
   void _showPrintDialog(String orderId) {
     // Call the parent callback to show print dialog
-    onPrint?.call(orderId, '');
+    widget.onPrint?.call(orderId, '');
   }
 
   Widget _statusChip(String text, Color color) {
