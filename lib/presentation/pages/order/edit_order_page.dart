@@ -28,6 +28,7 @@ import '../../bloc/tax/tax_event.dart';
 import '../../bloc/tax/tax_state.dart';
 import '../../../data/models/product/product_response.dart';
 import '../../../data/models/promotion/promo_validation_response.dart';
+import '../../../core/services/cache_service.dart';
 
 class PaymentOrderPage extends StatefulWidget {
   final String orderId;
@@ -534,6 +535,30 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
 
   double get _total {
     return _subtotalAfterDiscount + _taxAmount;
+  }
+
+  /// Pre-cache all product image URLs
+  Future<void> _cacheProductImages(List<Product> products) async {
+    try {
+      final cacheService = context.read<CacheService>();
+      final imageUrls = <String, String>{};
+
+      for (var product in products) {
+        if (product.imageUrl.isNotEmpty &&
+            product.imageUrl.startsWith('http')) {
+          imageUrls[product.id] = product.imageUrl;
+        }
+      }
+
+      if (imageUrls.isNotEmpty) {
+        await cacheService.cacheProductImageUrls(imageUrls);
+        debugPrint(
+          '📷 Pre-cached ${imageUrls.length} product image URLs in edit_order_page',
+        );
+      }
+    } catch (e) {
+      debugPrint('❌ Error pre-caching product images: $e');
+    }
   }
 
   Future<void> _validatePromoCode() async {
@@ -2796,6 +2821,9 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
                                 ),
                               );
                             }
+
+                            // Pre-cache all product image URLs
+                            _cacheProductImages(state.products);
 
                             // Group products by category
                             final Map<String, List<Product>>

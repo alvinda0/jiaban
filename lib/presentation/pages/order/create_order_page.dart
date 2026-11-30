@@ -1647,22 +1647,43 @@ class _CreateOrderPageState extends State<CreateOrderPage> {
       final List<int> escPos = [];
       escPos.addAll([0x1B, 0x40]); // ESC @ - Initialize
 
+      // Extract logo URL from receipt text if present
+      String? logoUrl;
+      if (receiptText.contains('[IMAGE_START]')) {
+        final startIdx =
+            receiptText.indexOf('[IMAGE_START]') + '[IMAGE_START]'.length;
+        final endIdx = receiptText.indexOf('[IMAGE_END]');
+        if (endIdx > startIdx) {
+          logoUrl = receiptText.substring(startIdx, endIdx).trim();
+        }
+      }
+
       // Process logo image jika ada
-      if (storeInfo?.logoUrl != null && storeInfo!.logoUrl!.isNotEmpty) {
+      if (logoUrl != null && logoUrl.isNotEmpty) {
         try {
-          debugPrint(
-            'ℹ️ Logo processing skipped for text-only print in create order page',
-          );
+          debugPrint('🖼️ Downloading logo from: $logoUrl');
+
+          // Center align before logo
+          escPos.addAll([0x1B, 0x61, 0x01]); // ESC a 1 - Center alignment
+
+          final imageBytes =
+              await ReceiptFormatter.downloadAndConvertImageToEscPos(logoUrl);
+          if (imageBytes.isNotEmpty) {
+            escPos.addAll(imageBytes);
+            debugPrint(
+              '✅ Logo image converted to ESC/POS: ${imageBytes.length} bytes',
+            );
+          }
         } catch (e) {
           debugPrint('⚠️ Error processing logo image: $e');
         }
       }
 
-      // Add receipt text
-      final cleanReceiptText = receiptText
-          .replaceAll(RegExp(r'\[IMAGE_START\]\n'), '')
-          .replaceAll(RegExp(r'https?://[^\n]+\n'), '')
-          .replaceAll('[IMAGE_END]', '');
+      // Add receipt text (without image markers)
+      final cleanReceiptText = receiptText.replaceAll(
+        RegExp(r'\[IMAGE_START\].*?\[IMAGE_END\]', dotAll: true),
+        '',
+      );
 
       escPos.addAll(cleanReceiptText.codeUnits);
       escPos.addAll([0x0A, 0x0A, 0x0A]); // Line feeds
@@ -1793,9 +1814,48 @@ class _CreateOrderPageState extends State<CreateOrderPage> {
       // 7. Convert to ESC/POS dan kirim ke printer LAN
       final List<int> escPos = [];
       escPos.addAll([0x1B, 0x40]); // ESC @ - Initialize
+
+      // Extract logo URL from receipt text if present
+      String? logoUrl;
+      if (receiptText.contains('[IMAGE_START]')) {
+        final startIdx =
+            receiptText.indexOf('[IMAGE_START]') + '[IMAGE_START]'.length;
+        final endIdx = receiptText.indexOf('[IMAGE_END]');
+        if (endIdx > startIdx) {
+          logoUrl = receiptText.substring(startIdx, endIdx).trim();
+        }
+      }
+
+      // Process logo image jika ada
+      if (logoUrl != null && logoUrl.isNotEmpty) {
+        try {
+          debugPrint('🖼️ Downloading logo from: $logoUrl');
+
+          // Center align before logo
+          escPos.addAll([0x1B, 0x61, 0x01]); // ESC a 1 - Center alignment
+
+          final imageBytes =
+              await ReceiptFormatter.downloadAndConvertImageToEscPos(logoUrl);
+          if (imageBytes.isNotEmpty) {
+            escPos.addAll(imageBytes);
+            debugPrint(
+              '✅ Logo image converted to ESC/POS: ${imageBytes.length} bytes',
+            );
+          }
+        } catch (e) {
+          debugPrint('⚠️ Error processing logo image: $e');
+        }
+      }
+
+      // Add receipt text (without image markers) and center align
       escPos.addAll([0x1B, 0x61, 0x01]); // ESC a 1 - Center align
 
-      escPos.addAll(receiptText.codeUnits);
+      final cleanReceiptText = receiptText.replaceAll(
+        RegExp(r'\[IMAGE_START\].*?\[IMAGE_END\]', dotAll: true),
+        '',
+      );
+
+      escPos.addAll(cleanReceiptText.codeUnits);
 
       escPos.addAll([0x0A, 0x0A, 0x0A]); // Line feeds
       escPos.addAll([0x1D, 0x56, 0x00]); // GS V 0 - Cut paper

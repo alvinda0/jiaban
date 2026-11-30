@@ -10,6 +10,7 @@ import '../../../bloc/product/product_event.dart';
 import '../../../bloc/product/product_state.dart';
 import '../../../../core/localization/app_localizations.dart';
 import '../../../../core/providers/language_provider.dart';
+import '../../../../core/services/cache_service.dart';
 import '../../../../data/models/product/product_response.dart';
 import 'category_products_order_page.dart';
 
@@ -36,6 +37,30 @@ class _ProductsSectionState extends State<ProductsSection> {
     _searchController.dispose();
     _searchDebounce?.cancel();
     super.dispose();
+  }
+
+  /// Pre-cache all product image URLs
+  Future<void> _cacheProductImages(List<Product> products) async {
+    try {
+      final cacheService = context.read<CacheService>();
+      final imageUrls = <String, String>{};
+
+      for (var product in products) {
+        if (product.imageUrl.isNotEmpty &&
+            product.imageUrl.startsWith('http')) {
+          imageUrls[product.id] = product.imageUrl;
+        }
+      }
+
+      if (imageUrls.isNotEmpty) {
+        await cacheService.cacheProductImageUrls(imageUrls);
+        debugPrint(
+          '📷 Pre-cached ${imageUrls.length} product image URLs in ProductsSection',
+        );
+      }
+    } catch (e) {
+      debugPrint('❌ Error pre-caching product images: $e');
+    }
   }
 
   @override
@@ -130,6 +155,9 @@ class _ProductsSectionState extends State<ProductsSection> {
                           ),
                         );
                       }
+
+                      // Pre-cache all product image URLs
+                      _cacheProductImages(state.products);
 
                       final Map<String, List<Product>> productsByCategory = {};
                       for (var product in state.products) {

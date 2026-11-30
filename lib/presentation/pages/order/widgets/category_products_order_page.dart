@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
 
+import '../../../../core/services/cache_service.dart';
 import '../../../../data/models/product/product_response.dart';
 import '../../../widgets/optimized_product_card.dart';
 
@@ -36,6 +38,31 @@ class _CategoryProductsOrderPageState extends State<CategoryProductsOrderPage>
   void initState() {
     super.initState();
     _initializeSubCategories();
+    _cacheProductImages();
+  }
+
+  /// Pre-cache all product image URLs
+  Future<void> _cacheProductImages() async {
+    try {
+      final cacheService = context.read<CacheService>();
+      final imageUrls = <String, String>{};
+
+      for (var product in widget.products) {
+        if (product.imageUrl.isNotEmpty &&
+            product.imageUrl.startsWith('http')) {
+          imageUrls[product.id] = product.imageUrl;
+        }
+      }
+
+      if (imageUrls.isNotEmpty) {
+        await cacheService.cacheProductImageUrls(imageUrls);
+        debugPrint(
+          '📷 Pre-cached ${imageUrls.length} product image URLs for category: ${widget.categoryName}',
+        );
+      }
+    } catch (e) {
+      debugPrint('❌ Error pre-caching product images: $e');
+    }
   }
 
   void _initializeSubCategories() {
