@@ -260,114 +260,78 @@ class _OptimizedProductCardState extends State<OptimizedProductCard> {
   }
 
   static void _showImagePreview(BuildContext context, String imageUrl) {
-    final RenderBox renderBox = context.findRenderObject() as RenderBox;
-    final position = renderBox.localToGlobal(Offset.zero);
-    final size = renderBox.size;
-
-    // Calculate position: center horizontally, above the item vertically
-    final screenSize = MediaQuery.of(context).size;
-    final dialogWidth = 300.0;
-    final dialogHeight = 350.0;
-
-    final leftPos = (position.dx + size.width / 2) - (dialogWidth / 2);
-    final topPos = (position.dy - dialogHeight - 10).clamp(
-      0.0,
-      screenSize.height - dialogHeight,
-    );
-
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.3),
+      barrierColor: Colors.black.withOpacity(0.5),
+      barrierDismissible: true,
       builder: (BuildContext context) {
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            // Barrier to close on tap
-            GestureDetector(
-              onTap: () => Navigator.pop(context),
-              child: const SizedBox.expand(),
-            ),
-            // Positioned preview dialog
-            Positioned(
-              top: topPos,
-              left: leftPos.clamp(0.0, screenSize.width - dialogWidth),
-              child: Container(
-                width: dialogWidth,
-                height: dialogHeight,
-                decoration: BoxDecoration(
-                  color: Colors.black,
-                  borderRadius: BorderRadius.circular(8),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.5),
-                      blurRadius: 20,
-                      spreadRadius: 5,
-                    ),
-                  ],
-                ),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    // Image dengan zoom capability - no padding
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: InteractiveViewer(
-                        panEnabled: true,
-                        boundaryMargin: const EdgeInsets.all(50),
-                        minScale: 0.5,
-                        maxScale: 3.0,
-                        child: Image.network(
-                          imageUrl,
-                          fit: BoxFit.contain,
-                          loadingBuilder: (context, child, loadingProgress) {
-                            if (loadingProgress == null) return child;
-                            return Center(
-                              child: CircularProgressIndicator(
-                                value:
-                                    loadingProgress.expectedTotalBytes != null
-                                    ? loadingProgress.cumulativeBytesLoaded /
-                                          loadingProgress.expectedTotalBytes!
-                                    : null,
-                              ),
-                            );
-                          },
-                          errorBuilder: (context, error, stackTrace) {
-                            return const Center(
-                              child: Icon(
-                                Icons.broken_image,
-                                size: 40,
-                                color: Colors.grey,
-                              ),
-                            );
-                          },
-                        ),
+        return Dialog(
+          backgroundColor: Colors.transparent,
+          insetPadding: EdgeInsets.zero,
+          child: GestureDetector(
+            onTap: () => Navigator.pop(context),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                // Background untuk clickable area
+                Container(color: Colors.transparent),
+
+                // Image dengan ukuran sesuai aspect ratio, dibatasi lebar maksimal 70% dari screen
+                Center(
+                  child: GestureDetector(
+                    onTap: () {}, // Prevent close when tapping image
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: MediaQuery.of(context).size.width * 0.7,
+                        maxHeight: MediaQuery.of(context).size.height,
+                      ),
+                      child: Image.network(
+                        imageUrl,
+                        fit: BoxFit.contain,
+                        errorBuilder: (context, error, stackTrace) {
+                          return const Center(
+                            child: Icon(
+                              Icons.broken_image,
+                              size: 60,
+                              color: Colors.grey,
+                            ),
+                          );
+                        },
                       ),
                     ),
-                    // Close button
-                    Positioned(
-                      top: 8,
-                      right: 8,
-                      child: GestureDetector(
-                        onTap: () => Navigator.pop(context),
-                        child: Container(
-                          padding: const EdgeInsets.all(6),
-                          decoration: BoxDecoration(
-                            color: Colors.black.withOpacity(0.7),
-                            shape: BoxShape.circle,
+                  ),
+                ),
+
+                // Close button di atas pojok kanan gambar
+                Positioned(
+                  top: -16,
+                  right: -16,
+                  child: GestureDetector(
+                    onTap: () => Navigator.pop(context),
+                    child: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withOpacity(0.9),
+                        shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withOpacity(0.3),
+                            blurRadius: 8,
+                            spreadRadius: 2,
                           ),
-                          child: const Icon(
-                            Icons.close,
-                            color: Colors.white,
-                            size: 20,
-                          ),
-                        ),
+                        ],
+                      ),
+                      child: const Icon(
+                        Icons.close,
+                        color: Colors.black,
+                        size: 28,
                       ),
                     ),
-                  ],
+                  ),
                 ),
-              ),
+              ],
             ),
-          ],
+          ),
         );
       },
     );
