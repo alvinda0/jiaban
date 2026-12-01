@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+
 import '../../../core/network/dio_client.dart';
 import '../../../data/repositories/qr_code_repository.dart';
 import '../../bloc/qr_code/qr_code_bloc.dart';
@@ -82,8 +83,10 @@ class _TablesViewState extends State<TablesView> {
                   builder: (dialogContext) => BlocProvider.value(
                     value: context.read<QrCodeBloc>(),
                     child: CreateQrDialog(
-                      existingQrCodes: context.read<QrCodeBloc>().state is QrCodeLoaded
-                          ? (context.read<QrCodeBloc>().state as QrCodeLoaded).qrcodes
+                      existingQrCodes:
+                          context.read<QrCodeBloc>().state is QrCodeLoaded
+                          ? (context.read<QrCodeBloc>().state as QrCodeLoaded)
+                                .qrcodes
                           : [],
                     ),
                   ),
@@ -105,8 +108,10 @@ class _TablesViewState extends State<TablesView> {
                   builder: (dialogContext) => BlocProvider.value(
                     value: context.read<QrCodeBloc>(),
                     child: CreateQrDialog(
-                      existingQrCodes: context.read<QrCodeBloc>().state is QrCodeLoaded
-                          ? (context.read<QrCodeBloc>().state as QrCodeLoaded).qrcodes
+                      existingQrCodes:
+                          context.read<QrCodeBloc>().state is QrCodeLoaded
+                          ? (context.read<QrCodeBloc>().state as QrCodeLoaded)
+                                .qrcodes
                           : [],
                     ),
                   ),
@@ -135,7 +140,11 @@ class _TablesViewState extends State<TablesView> {
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(Icons.error_outline, size: 48, color: Colors.red[300]),
+                          Icon(
+                            Icons.error_outline,
+                            size: 48,
+                            color: Colors.red[300],
+                          ),
                           const SizedBox(height: 16),
                           Text(
                             'Gagal memuat data meja',
@@ -144,7 +153,9 @@ class _TablesViewState extends State<TablesView> {
                           const SizedBox(height: 8),
                           ElevatedButton(
                             onPressed: () {
-                              context.read<QrCodeBloc>().add(const LoadQrCodes());
+                              context.read<QrCodeBloc>().add(
+                                const LoadQrCodes(),
+                              );
                             },
                             child: const Text('Coba Lagi'),
                           ),
@@ -156,13 +167,14 @@ class _TablesViewState extends State<TablesView> {
                   if (state is QrCodeLoaded) {
                     // Group tables by type (reguler, lantai2, takeaway, vvip)
                     final Map<String, List<dynamic>> groupedByType = {};
-                    
+
                     for (var qrCode in state.qrcodes) {
                       final tableNumber = qrCode.tableNumber;
                       String type = 'reguler'; // default
-                      
+
                       // Tentukan type berdasarkan prefix atau serviceType
-                      if (tableNumber.startsWith('TA') || qrCode.serviceType == 'take_away') {
+                      if (tableNumber.startsWith('TA') ||
+                          qrCode.serviceType == 'take_away') {
                         type = 'takeaway';
                       } else if (tableNumber.startsWith('B')) {
                         type = 'lantai2';
@@ -170,7 +182,7 @@ class _TablesViewState extends State<TablesView> {
                         type = 'vvip';
                       }
                       // A atau nomor biasa = reguler
-                      
+
                       if (!groupedByType.containsKey(type)) {
                         groupedByType[type] = [];
                       }
@@ -183,7 +195,11 @@ class _TablesViewState extends State<TablesView> {
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            const Icon(Icons.table_bar, size: 48, color: Color(0xFFD1D5DB)),
+                            const Icon(
+                              Icons.table_bar,
+                              size: 48,
+                              color: Color(0xFFD1D5DB),
+                            ),
                             const SizedBox(height: 16),
                             const Text(
                               'Belum ada meja',
@@ -212,7 +228,7 @@ class _TablesViewState extends State<TablesView> {
                       itemBuilder: (context, index) {
                         final type = TYPE_ORDER[index];
                         final tables = groupedByType[type];
-                        
+
                         if (tables == null || tables.isEmpty) {
                           return const SizedBox.shrink();
                         }
@@ -233,11 +249,15 @@ class _TablesViewState extends State<TablesView> {
   }
 
   // Build section untuk setiap type (reguler, lantai2, takeaway, vvip)
-  Widget _buildTypeSection(BuildContext context, String type, List<dynamic> tables) {
+  Widget _buildTypeSection(
+    BuildContext context,
+    String type,
+    List<dynamic> tables,
+  ) {
     // Responsive column count based on screen width
     final screenWidth = MediaQuery.of(context).size.width;
     int crossAxisCount;
-    
+
     if (screenWidth > 1200) {
       crossAxisCount = 8; // Desktop large
     } else if (screenWidth > 900) {
@@ -247,7 +267,7 @@ class _TablesViewState extends State<TablesView> {
     } else {
       crossAxisCount = 3; // Mobile
     }
-    
+
     return Padding(
       padding: const EdgeInsets.only(bottom: 24.0),
       child: Column(
@@ -267,10 +287,7 @@ class _TablesViewState extends State<TablesView> {
               const SizedBox(width: 10),
               Text(
                 '${tables.length} meja',
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: Color(0xFF737373),
-                ),
+                style: const TextStyle(fontSize: 12, color: Color(0xFF737373)),
               ),
             ],
           ),
@@ -295,17 +312,44 @@ class _TablesViewState extends State<TablesView> {
       ),
     );
   }
+
   // Build card untuk setiap meja - mirip frontend website
   Widget _buildTableCard(BuildContext context, dynamic qrCode, String type) {
     final isActive = qrCode.isActive ?? true;
     final screenWidth = MediaQuery.of(context).size.width;
-    
+
     // Responsive font sizes
     double fontSize = screenWidth > 600 ? 16 : 14;
     double badgeFontSize = screenWidth > 600 ? 8 : 7;
     double iconSize = screenWidth > 600 ? 14 : 12;
     double buttonHeight = screenWidth > 600 ? 28 : 24;
-    
+
+    // Warna card berdasarkan type
+    Color cardColor;
+    Color borderColor;
+
+    switch (type) {
+      case 'reguler':
+        cardColor = const Color(0xFF6366F1); // Indigo
+        borderColor = const Color(0xFF6366F1);
+        break;
+      case 'lantai2':
+        cardColor = const Color(0xFFF59E0B); // Amber
+        borderColor = const Color(0xFFF59E0B);
+        break;
+      case 'takeaway':
+        cardColor = const Color(0xFF0EA5E9); // Sky blue
+        borderColor = const Color(0xFF0EA5E9);
+        break;
+      case 'vvip':
+        cardColor = const Color(0xFFA855F7); // Purple
+        borderColor = const Color(0xFFA855F7);
+        break;
+      default:
+        cardColor = const Color(0xFFF5F5F5);
+        borderColor = Colors.black;
+    }
+
     return InkWell(
       onTap: () {
         showDialog(
@@ -316,11 +360,8 @@ class _TablesViewState extends State<TablesView> {
       borderRadius: BorderRadius.circular(10),
       child: Container(
         decoration: BoxDecoration(
-          color: const Color(0xFFF5F5F5),
-          border: Border.all(
-            color: Colors.black,
-            width: 1,
-          ),
+          color: cardColor,
+          border: Border.all(color: borderColor, width: 1.5),
           borderRadius: BorderRadius.circular(10),
         ),
         child: Column(
@@ -336,14 +377,17 @@ class _TablesViewState extends State<TablesView> {
                       style: TextStyle(
                         fontSize: fontSize,
                         fontWeight: FontWeight.w700,
-                        color: const Color(0xFF1F1F1F),
+                        color: Colors.white,
                         letterSpacing: -0.3,
                       ),
                     ),
                     const SizedBox(height: 2),
                     // Badge Status
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 1,
+                      ),
                       decoration: BoxDecoration(
                         color: isActive
                             ? const Color(0xFF10B981).withOpacity(0.15)
@@ -352,12 +396,10 @@ class _TablesViewState extends State<TablesView> {
                       ),
                       child: Text(
                         isActive ? 'Aktif' : 'Off',
-                        style: TextStyle(
-                          fontSize: badgeFontSize,
+                        style: const TextStyle(
+                          fontSize: 11,
                           fontWeight: FontWeight.w500,
-                          color: isActive
-                              ? const Color(0xFF34D399)
-                              : const Color(0xFFF87171),
+                          color: Colors.white,
                         ),
                       ),
                     ),
@@ -367,10 +409,8 @@ class _TablesViewState extends State<TablesView> {
             ),
             // Action Buttons - Full Width
             Container(
-              decoration: const BoxDecoration(
-                border: Border(
-                  top: BorderSide(color: Colors.black, width: 1),
-                ),
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: borderColor, width: 1.5)),
               ),
               child: Row(
                 children: [
@@ -390,7 +430,7 @@ class _TablesViewState extends State<TablesView> {
                       isFirst: true,
                     ),
                   ),
-                  Container(width: 1, height: buttonHeight, color: Colors.black),
+                  Container(width: 1, height: buttonHeight, color: borderColor),
                   // Edit Button
                   Expanded(
                     child: _buildIconButton(
@@ -408,7 +448,7 @@ class _TablesViewState extends State<TablesView> {
                       tooltip: 'Edit',
                     ),
                   ),
-                  Container(width: 1, height: buttonHeight, color: Colors.black),
+                  Container(width: 1, height: buttonHeight, color: borderColor),
                   // Delete Button
                   Expanded(
                     child: _buildIconButton(
@@ -467,9 +507,7 @@ class _TablesViewState extends State<TablesView> {
     showDialog(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Text('Hapus Meja'),
         content: Text(
           'Apakah Anda yakin ingin menghapus meja ${qrCode.tableNumber}?',
@@ -483,11 +521,8 @@ class _TablesViewState extends State<TablesView> {
             onPressed: () {
               Navigator.of(dialogContext).pop();
               context.read<QrCodeBloc>().add(
-                    DeleteQrCode(
-                      id: qrCode.id,
-                      tableNumber: qrCode.tableNumber,
-                    ),
-                  );
+                DeleteQrCode(id: qrCode.id, tableNumber: qrCode.tableNumber),
+              );
             },
             style: ElevatedButton.styleFrom(
               backgroundColor: Colors.red,
