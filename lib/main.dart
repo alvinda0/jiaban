@@ -25,7 +25,6 @@ import 'presentation/bloc/auth/auth_state.dart';
 import 'presentation/bloc/user/user_bloc.dart';
 import 'presentation/bloc/product/product_bloc.dart';
 import 'presentation/bloc/order/order_bloc.dart';
-import 'presentation/bloc/promotion/promotion_bloc.dart';
 import 'presentation/bloc/category/category_bloc.dart';
 import 'presentation/bloc/tax/tax_bloc.dart';
 import 'presentation/bloc/stock_product/stock_product_bloc.dart';
@@ -144,9 +143,6 @@ class _MyAppState extends State<MyApp> {
                   ProductBloc(productRepository, widget.cacheService),
             ),
             BlocProvider(create: (context) => OrderBloc(orderRepository)),
-            BlocProvider(
-              create: (context) => PromotionBloc(promotionRepository),
-            ),
             BlocProvider(create: (context) => CategoryBloc(categoryRepository)),
             BlocProvider(create: (context) => TaxBloc(taxRepository)),
             BlocProvider(
