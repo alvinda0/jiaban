@@ -139,17 +139,6 @@ class _OrdersPageState extends State<OrdersPage> {
     if (result == true) _loadOrders();
   }
 
-  Future<void> _navigateToEdit(String orderId) async {
-    final result = await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => PaymentOrderPage(orderId: orderId),
-      ),
-    );
-
-    if (result == true) _loadOrders();
-  }
-
   Future<void> _openPaymentModal(String orderId) async {
     try {
       // Ambil detail order dulu
@@ -677,13 +666,6 @@ class _OrdersPageState extends State<OrdersPage> {
     });
   }
 
-  Future<void> _showMergePaymentDialog() async {
-    // TODO: Implement merge payment dialog
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Merge payment akan ditambahkan')),
-    );
-  }
-
   // Helper to parse amount safely
   int _parseAmount(dynamic value) {
     if (value == null) return 0;
@@ -1160,65 +1142,6 @@ class _OrdersPageState extends State<OrdersPage> {
   // Processing queue
   // ---------------------------------------------------------------------------
 
-  Future<void> _markAsProcessing(String orderId) async {
-    if (_isProcessingQueue) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Mohon tunggu...')));
-      return;
-    }
-
-    if (_processingOrders.contains(orderId)) return;
-
-    setState(() => _processingOrders.add(orderId));
-
-    _processingQueue.add(orderId);
-
-    if (!_isProcessingQueue) {
-      _processQueue();
-    }
-  }
-
-  Future<void> _processQueue() async {
-    if (_processingQueue.isEmpty) {
-      _isProcessingQueue = false;
-      return;
-    }
-
-    _isProcessingQueue = true;
-
-    while (_processingQueue.isNotEmpty) {
-      final orderId = _processingQueue.removeAt(0);
-
-      try {
-        final repository = context.read<OrderRepository>();
-        await repository.markDishAsProcessing(orderId);
-
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                'Pesanan berhasil diproses! (${_processingQueue.length} tersisa)',
-              ),
-            ),
-          );
-          _loadOrders();
-        }
-      } catch (e) {
-        debugPrint('❌ Failed to process order $orderId: $e');
-      } finally {
-        if (mounted) {
-          setState(() => _processingOrders.remove(orderId));
-        }
-      }
-
-      if (_processingQueue.isNotEmpty) {
-        await Future.delayed(const Duration(seconds: 1));
-      }
-    }
-
-    _isProcessingQueue = false;
-  }
-
   // ---------------------------------------------------------------------------
   // Process Order (Update Status to Processing)
   // ---------------------------------------------------------------------------
@@ -1544,15 +1467,15 @@ class _OrdersPageState extends State<OrdersPage> {
 
     // Get store details and order info
     final finalStoreName = storeName.isEmpty
-        ? (orderDetail.storeName ?? '')
+        ? (orderDetail.storeName)
         : storeName;
     final finalStoreAddress = storeAddress ?? '';
     final finalStorePhone = storePhone ?? '';
     final finalLogoUrl = logoUrl ?? '';
-    String orderMethod = orderDetail.orderMethod ?? 'DINE_IN';
-    String tableNumber = orderDetail.tableNumber ?? '';
-    String customerName = orderDetail.customerName ?? '';
-    String customerPhone = orderDetail.customerPhone ?? '';
+    String orderMethod = orderDetail.orderMethod;
+    String tableNumber = orderDetail.tableNumber;
+    String customerName = orderDetail.customerName;
+    String customerPhone = orderDetail.customerPhone;
 
     // Get payment info (tendered amount and change) dari first payment method
     // HANYA jika order sudah berstatus PAID (ada pembayaran)
@@ -1566,8 +1489,7 @@ class _OrdersPageState extends State<OrdersPage> {
 
     // Hanya tampilkan payment info jika order sudah dibayar (status bukan "pending")
     final isPaid =
-        orderDetail.status != null &&
-        orderDetail.status!.toLowerCase() != 'pending' &&
+        orderDetail.status.toLowerCase() != 'pending' &&
         orderDetail.paymentMethods.isNotEmpty;
 
     if (isPaid) {
@@ -2157,7 +2079,7 @@ class _OrdersPageState extends State<OrdersPage> {
       debugPrint('📄 Converting checker to image...');
       final imageData = await ImagePrinterService.convertCheckerToImage(
         checkerText: checkerText,
-        paperWidthMm: double.parse(targetPrinter.paperWidth ?? '80'),
+        paperWidthMm: double.parse(targetPrinter.paperWidth),
         dpiScale: 1.5,
       );
 
@@ -2328,7 +2250,7 @@ class _OrdersPageState extends State<OrdersPage> {
             debugPrint('📄 Converting kitchen item to image...');
             final imageData = await ImagePrinterService.convertCheckerToImage(
               checkerText: checkerReceipt,
-              paperWidthMm: double.parse(matchingPrinter.paperWidth ?? '80'),
+              paperWidthMm: double.parse(matchingPrinter.paperWidth),
               dpiScale: 1.5,
             );
 
