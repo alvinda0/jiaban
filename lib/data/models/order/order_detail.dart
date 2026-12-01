@@ -59,11 +59,15 @@ class OrderDetail {
 
   factory OrderDetail.fromJson(Map<String, dynamic> json) {
     // Check if this is new API format (has fields like subtotal, discount_total, grand_total as strings)
-    final hasNewFormat = json['subtotal'] != null && json['grand_total'] != null;
-    
+    final hasNewFormat =
+        json['subtotal'] != null && json['grand_total'] != null;
+
     // Check if this is v2 format (has nested store, customer, fulfillment objects)
-    final isV2Format = json['store'] is Map || json['customer'] is Map || json['fulfillment'] is Map;
-    
+    final isV2Format =
+        json['store'] is Map ||
+        json['customer'] is Map ||
+        json['fulfillment'] is Map;
+
     if (hasNewFormat) {
       // Handle new API response format from /stores/{store_id}/orders/{order_id}/details
       double parseAmount(dynamic value) {
@@ -79,31 +83,34 @@ class OrderDetail {
         }
         return 0;
       }
-      
+
       final subtotal = parseAmount(json['subtotal']).toInt();
       final discountTotal = parseAmount(json['discount_total']).toInt();
       final taxTotal = parseAmount(json['tax_total']).toInt();
-      final serviceChargeTotal = parseAmount(json['service_charge_total']).toInt();
+      final serviceChargeTotal = parseAmount(json['service_charge_total'])
+          .toInt();
       final grandTotal = parseAmount(json['grand_total']).toInt();
-      
+
       // Parse taxes array
       final taxesArray = json['taxes'] as List?;
       List<TaxItem> taxItems = [];
       double totalTaxRate = 0.0;
-      
+
       if (taxesArray != null) {
         for (var tax in taxesArray) {
           final amount = parseAmount(tax['amount']).toInt();
           final rate = parseAmount(tax['rate']);
           totalTaxRate += rate;
-          taxItems.add(TaxItem(
-            name: tax['tax_name'] ?? tax['code'] ?? 'Tax',
-            rate: rate,
-            amount: amount,
-          ));
+          taxItems.add(
+            TaxItem(
+              name: tax['tax_name'] ?? tax['code'] ?? 'Tax',
+              rate: rate,
+              amount: amount,
+            ),
+          );
         }
       }
-      
+
       // Parse discounts array
       final discountsArray = json['discounts'] as List?;
       List<DiscountItem> discountItems = [];
@@ -111,15 +118,17 @@ class OrderDetail {
         for (var discount in discountsArray) {
           final amount = parseAmount(discount['amount']).toInt();
           final value = parseAmount(discount['value']);
-          discountItems.add(DiscountItem(
-            name: discount['name'] ?? 'Discount',
-            type: discount['type'] ?? 'fixed',
-            value: value,
-            amount: amount,
-          ));
+          discountItems.add(
+            DiscountItem(
+              name: discount['name'] ?? 'Discount',
+              type: discount['type'] ?? 'fixed',
+              value: value,
+              amount: amount,
+            ),
+          );
         }
       }
-      
+
       // Parse items
       final itemsArray = json['items'] as List?;
       List<OrderDetailItem> orderItems = [];
@@ -132,42 +141,49 @@ class OrderDetail {
                 .map((v) => OrderItemVariant.fromJson(v))
                 .toList();
           }
-          
-          orderItems.add(OrderDetailItem(
-            id: item['id'] ?? '',
-            productId: item['product_id'] ?? '',
-            productName: item['product_name'] ?? '',
-            categoryId: '',
-            categoryName: '',
-            quantity: parseAmount(item['qty']).toInt(),
-            unitPrice: parseAmount(item['unit_price']).toInt(),
-            totalPrice: parseAmount(item['line_total']).toInt(),
-            hpp: 0,
-            note: item['notes'] ?? '',
-            imageUrl: '',
-            status: item['status'] ?? 'pending',
-            cancelReason: item['void_reason'] ?? '',
-            cancelledAt: null,
-            mergedFromOrderNumber: item['merged_from_order_number'],
-            variants: variants, // Add variants here
-          ));
+
+          orderItems.add(
+            OrderDetailItem(
+              id: item['id'] ?? '',
+              productId: item['product_id'] ?? '',
+              productName: item['product_name'] ?? '',
+              categoryId: item['category_id'] ?? item['category'] ?? '',
+              categoryName: item['category_name'] ?? '',
+              quantity: parseAmount(item['qty']).toInt(),
+              unitPrice: parseAmount(item['unit_price']).toInt(),
+              totalPrice: parseAmount(item['line_total']).toInt(),
+              hpp: 0,
+              note: item['notes'] ?? '',
+              imageUrl: '',
+              status: item['status'] ?? 'pending',
+              cancelReason: item['void_reason'] ?? '',
+              cancelledAt: null,
+              mergedFromOrderNumber: item['merged_from_order_number'],
+              variants: variants, // Add variants here
+            ),
+          );
         }
       }
-      
+
       // Parse payments
       final paymentsArray = json['payments'] as List?;
       List<PaymentMethod> payments = [];
       if (paymentsArray != null) {
         for (var payment in paymentsArray) {
-          payments.add(PaymentMethod(
-            method: payment['payment_method_name'] ?? payment['payment_method_type'] ?? '',
-            amount: parseAmount(payment['amount']).toInt(),
-            totalAmount: parseAmount(payment['amount']).toInt(),
-            status: payment['status'] ?? 'paid',
-          ));
+          payments.add(
+            PaymentMethod(
+              method:
+                  payment['payment_method_name'] ??
+                  payment['payment_method_type'] ??
+                  '',
+              amount: parseAmount(payment['amount']).toInt(),
+              totalAmount: parseAmount(payment['amount']).toInt(),
+              status: payment['status'] ?? 'paid',
+            ),
+          );
         }
       }
-      
+
       return OrderDetail(
         id: json['id'] ?? '',
         orderNumber: json['order_number'] ?? '',
@@ -180,7 +196,11 @@ class OrderDetail {
         status: json['status'] ?? '',
         dishStatus: json['status'] ?? '',
         baseAmount: subtotal,
-        discountRate: subtotal > 0 ? (((discountTotal * 100.0) / subtotal).isFinite ? ((discountTotal * 100.0) / subtotal) : 0.0) : 0.0,
+        discountRate: subtotal > 0
+            ? (((discountTotal * 100.0) / subtotal).isFinite
+                  ? ((discountTotal * 100.0) / subtotal)
+                  : 0.0)
+            : 0.0,
         discountAmount: discountTotal,
         taxRate: totalTaxRate,
         taxAmount: taxTotal + serviceChargeTotal,
@@ -198,7 +218,7 @@ class OrderDetail {
         paymentGroupId: null,
       );
     }
-    
+
     if (isV2Format) {
       // Handle v2 API response format
       final store = json['store'] as Map<String, dynamic>?;
@@ -206,11 +226,11 @@ class OrderDetail {
       final fulfillment = json['fulfillment'] as Map<String, dynamic>?;
       final amounts = json['amounts'] as Map<String, dynamic>?;
       final metadataV2 = json['metadata'] as Map<String, dynamic>?;
-      
+
       // Parse amounts structure for v2
       final subtotal = (amounts?['subtotal'] ?? 0).toInt();
       final grandTotal = (amounts?['grand_total'] ?? 0).toInt();
-      
+
       // Parse discounts array
       final discounts = amounts?['discounts'] as List?;
       int totalDiscountAmount = 0;
@@ -220,21 +240,23 @@ class OrderDetail {
           final amount = ((discount['amount'] ?? 0) as num).toInt();
           final value = ((discount['value'] ?? 0) as num).toDouble();
           totalDiscountAmount += amount;
-          discountItemsV2.add(DiscountItem(
-            name: discount['name'] ?? 'Discount',
-            type: discount['type'] ?? 'fixed',
-            value: value,
-            amount: amount,
-          ));
+          discountItemsV2.add(
+            DiscountItem(
+              name: discount['name'] ?? 'Discount',
+              type: discount['type'] ?? 'fixed',
+              value: value,
+              amount: amount,
+            ),
+          );
         }
       }
-      
+
       // Parse taxes array
       final taxes = amounts?['taxes'] as List?;
       int totalTaxAmount = 0;
       double totalTaxRate = 0.0;
       List<TaxItem> taxItems = [];
-      
+
       if (taxes != null) {
         // Use taxes array when available
         for (var tax in taxes) {
@@ -242,11 +264,9 @@ class OrderDetail {
           final rate = ((tax['rate'] ?? 0) as num).toDouble();
           totalTaxAmount += amount;
           totalTaxRate += rate;
-          taxItems.add(TaxItem(
-            name: tax['name'] ?? '',
-            rate: rate,
-            amount: amount,
-          ));
+          taxItems.add(
+            TaxItem(name: tax['name'] ?? '', rate: rate, amount: amount),
+          );
         }
       } else {
         // Fallback to payment_methods tax_amount when taxes is null
@@ -258,30 +278,29 @@ class OrderDetail {
             final taxAmountData = payment['tax_amount'];
             if (taxAmountData is num) {
               taxAmount = taxAmountData.toInt();
-            } else if (taxAmountData is Map<String, dynamic> && taxAmountData['total'] != null) {
+            } else if (taxAmountData is Map<String, dynamic> &&
+                taxAmountData['total'] != null) {
               taxAmount = (taxAmountData['total'] as num?)?.toInt() ?? 0;
             }
-            
+
             if (taxAmount > 0) {
               totalTaxAmount += taxAmount;
               // Since we don't have rate info, we'll calculate it based on subtotal
               if (subtotal > 0) {
                 final rate = (taxAmount * 100.0) / subtotal;
                 totalTaxRate += rate;
-                taxItems.add(TaxItem(
-                  name: 'Tax',
-                  rate: rate,
-                  amount: taxAmount,
-                ));
+                taxItems.add(
+                  TaxItem(name: 'Tax', rate: rate, amount: taxAmount),
+                );
               }
             }
           }
         }
       }
-      
+
       // Parse adjustment amount
       final adjustmentAmount = (amounts?['adjustment'] ?? 0).toInt();
-      
+
       return OrderDetail(
         id: json['id'] ?? '',
         orderNumber: json['order_number'] ?? '',
@@ -294,32 +313,41 @@ class OrderDetail {
         status: json['status'] ?? '',
         dishStatus: json['status'] ?? '',
         baseAmount: subtotal,
-        discountRate: subtotal > 0 ? ((totalDiscountAmount * 100.0) / subtotal) : 0.0,
+        discountRate: subtotal > 0
+            ? ((totalDiscountAmount * 100.0) / subtotal)
+            : 0.0,
         discountAmount: totalDiscountAmount,
         taxRate: totalTaxRate,
         taxAmount: totalTaxAmount,
         taxes: taxItems,
         discounts: discountItemsV2,
         adjustmentAmount: adjustmentAmount,
-        totalAmount: _calculateTotalAmount(json, grandTotal), // Use helper function
+        totalAmount: _calculateTotalAmount(
+          json,
+          grandTotal,
+        ), // Use helper function
         notes: json['notes'] ?? '',
         promoCode: json['promo_code'] ?? '',
         referralCode: json['referral_code'] ?? '',
         commissionStatus: json['commission_status'] ?? '',
         createdAt: metadataV2?['created_at'] ?? json['created_at'] ?? '',
         items: json['items'] != null
-            ? (json['items'] as List).map((e) => OrderDetailItem.fromJson(e)).toList()
+            ? (json['items'] as List)
+                  .map((e) => OrderDetailItem.fromJson(e))
+                  .toList()
             : [],
         paymentMethods: json['payment_methods'] != null
-            ? (json['payment_methods'] as List).map((e) => PaymentMethod.fromJson(e)).toList()
+            ? (json['payment_methods'] as List)
+                  .map((e) => PaymentMethod.fromJson(e))
+                  .toList()
             : [],
         paymentGroupId: json['payment_group_id'], // Extract payment group ID
       );
     }
-    
+
     // Parse amounts - handle both new nested structure and old flat structure (v1)
     final amounts = json['amounts'] as Map<String, dynamic>?;
-    
+
     int baseAmount;
     if (amounts != null && amounts['base'] != null) {
       baseAmount = (amounts['base'] as num).toInt();
@@ -328,7 +356,7 @@ class OrderDetail {
     } else {
       baseAmount = 0;
     }
-    
+
     int discountAmount;
     double discountRate;
     List<DiscountItem> discountItemsV1 = [];
@@ -337,10 +365,14 @@ class OrderDetail {
       discountAmount = ((discount['amount'] ?? 0) as num).toInt();
       discountRate = ((discount['rate'] ?? 0) as num).toDouble();
     } else {
-      discountAmount = json['discount_amount'] != null ? (json['discount_amount'] as num).toInt() : 0;
-      discountRate = json['discount_rate'] != null ? (json['discount_rate'] as num).toDouble() : 0.0;
+      discountAmount = json['discount_amount'] != null
+          ? (json['discount_amount'] as num).toInt()
+          : 0;
+      discountRate = json['discount_rate'] != null
+          ? (json['discount_rate'] as num).toDouble()
+          : 0.0;
     }
-    
+
     int taxAmount;
     double taxRate;
     if (amounts != null && amounts['tax'] != null) {
@@ -348,10 +380,14 @@ class OrderDetail {
       taxAmount = ((tax['amount'] ?? 0) as num).toInt();
       taxRate = ((tax['rate'] ?? 0) as num).toDouble();
     } else {
-      taxAmount = json['tax_amount'] != null ? (json['tax_amount'] as num).toInt() : 0;
-      taxRate = json['tax_rate'] != null ? (json['tax_rate'] as num).toDouble() : 0.0;
+      taxAmount = json['tax_amount'] != null
+          ? (json['tax_amount'] as num).toInt()
+          : 0;
+      taxRate = json['tax_rate'] != null
+          ? (json['tax_rate'] as num).toDouble()
+          : 0.0;
     }
-    
+
     int totalAmount;
     if (amounts != null && amounts['total'] != null) {
       totalAmount = (amounts['total'] as num).toInt();
@@ -360,7 +396,7 @@ class OrderDetail {
     } else {
       totalAmount = 0;
     }
-    
+
     // Parse adjustment amount for v1 format
     int adjustmentAmount = 0;
     if (amounts != null && amounts['adjustment'] != null) {
@@ -368,7 +404,7 @@ class OrderDetail {
     } else if (json['adjustment_amount'] != null) {
       adjustmentAmount = (json['adjustment_amount'] as num).toInt();
     }
-    
+
     return OrderDetail(
       id: json['id'] ?? '',
       orderNumber: json['order_number'] ?? '',
@@ -388,24 +424,35 @@ class OrderDetail {
       taxes: [], // Empty for v1 format
       discounts: discountItemsV1, // Empty for v1 format
       adjustmentAmount: adjustmentAmount,
-      totalAmount: _calculateTotalAmount(json, totalAmount), // Use helper function for v1 too
+      totalAmount: _calculateTotalAmount(
+        json,
+        totalAmount,
+      ), // Use helper function for v1 too
       notes: json['notes'] ?? '',
       promoCode: json['promo_code'] ?? '',
       referralCode: json['referral_code'] ?? '',
       commissionStatus: json['commission_status'] ?? '',
       createdAt: json['created_at'] ?? '',
       items: json['items'] != null
-          ? (json['items'] as List).map((e) => OrderDetailItem.fromJson(e)).toList()
+          ? (json['items'] as List)
+                .map((e) => OrderDetailItem.fromJson(e))
+                .toList()
           : [],
       paymentMethods: json['payment_methods'] != null
-          ? (json['payment_methods'] as List).map((e) => PaymentMethod.fromJson(e)).toList()
+          ? (json['payment_methods'] as List)
+                .map((e) => PaymentMethod.fromJson(e))
+                .toList()
           : [],
-      paymentGroupId: json['payment_group_id'], // Extract payment group ID for v1 too
+      paymentGroupId:
+          json['payment_group_id'], // Extract payment group ID for v1 too
     );
   }
 
   // Helper function to calculate total amount with priority: payment_methods.total_amount -> amounts.grand_total -> fallback
-  static int _calculateTotalAmount(Map<String, dynamic> json, int fallbackTotal) {
+  static int _calculateTotalAmount(
+    Map<String, dynamic> json,
+    int fallbackTotal,
+  ) {
     // Priority 1: Check payment_methods for total_amount
     final paymentMethods = json['payment_methods'] as List?;
     if (paymentMethods != null && paymentMethods.isNotEmpty) {
@@ -420,13 +467,13 @@ class OrderDetail {
         return totalFromPayments;
       }
     }
-    
+
     // Priority 2: Check amounts.grand_total
     final amounts = json['amounts'] as Map<String, dynamic>?;
     if (amounts != null && amounts['grand_total'] != null) {
       return (amounts['grand_total'] as num).toInt();
     }
-    
+
     // Priority 3: Use fallback (could be amounts.total or calculated total)
     return fallbackTotal;
   }
@@ -494,7 +541,7 @@ class OrderDetailItem {
           .map((v) => OrderItemVariant.fromJson(v))
           .toList();
     }
-    
+
     return OrderDetailItem(
       id: json['id'] ?? '',
       productId: json['product_id'] ?? '',
@@ -538,8 +585,8 @@ class OrderItemVariant {
       groupName: json['group_name'] ?? '',
       optionId: json['option_id'] ?? '',
       optionName: json['option_name'] ?? '',
-      priceAdjustment: json['price_adjustment'] != null 
-          ? (json['price_adjustment'] as num).toInt() 
+      priceAdjustment: json['price_adjustment'] != null
+          ? (json['price_adjustment'] as num).toInt()
           : 0,
     );
   }
@@ -547,14 +594,14 @@ class OrderItemVariant {
 
 class PaymentMethod {
   final String method;
-  final int amount;        // This will store the subtotal amount
-  final int totalAmount;   // This will store the total amount (amount + tax)
+  final int amount; // This will store the subtotal amount
+  final int totalAmount; // This will store the total amount (amount + tax)
   final String status;
   final int? tenderedAmount; // Amount paid (for cash)
-  final int? changeAmount;   // Change returned (for cash)
+  final int? changeAmount; // Change returned (for cash)
 
   PaymentMethod({
-    required this.method, 
+    required this.method,
     required this.amount,
     required this.totalAmount,
     this.status = 'PAID',
@@ -596,7 +643,7 @@ class PaymentMethod {
       }
       return 0;
     }
-    
+
     return PaymentMethod(
       method: json['method'] ?? '',
       amount: parseRequiredAmount(json['amount']),
@@ -613,11 +660,7 @@ class TaxItem {
   final double rate;
   final int amount;
 
-  TaxItem({
-    required this.name,
-    required this.rate,
-    required this.amount,
-  });
+  TaxItem({required this.name, required this.rate, required this.amount});
 }
 
 class DiscountItem {

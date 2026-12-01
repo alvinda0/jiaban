@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../data/models/order/order_detail.dart';
 import '../../data/repositories/voucher_repository.dart';
+import '../../data/models/voucher/voucher_validation_response.dart';
 
 /// Format angka ke Rupiah, contoh: 57750 -> "Rp 57.750"
 String formatRp(num value, {bool withPrefix = true}) {
@@ -332,61 +333,75 @@ class _PaymentModalState extends State<PaymentModal> {
     setState(() => _isValidatingPromo = true);
 
     try {
-      // Get promo code from selected voucher
       final promoCode = _selectedPromo.code;
       final promoName = _selectedPromo.name;
 
-      // For now, calculate discount directly from voucher data
-      double discountAmount = 0;
+      // Build cart data for validation
+      final cartItems = widget.orderDetail.items.map((item) {
+        return {
+          'product_id': item.productId,
+          'category_id': item.categoryId ?? '',
+          'quantity': item.quantity,
+          'price': item.unitPrice.toStringAsFixed(2),
+        };
+      }).toList();
 
-      if (_selectedPromo.discountType == 'percentage' &&
-          _selectedPromo.discountValue != null) {
-        final calculated =
-            (_subtotal.toDouble()) *
-            (_selectedPromo.discountValue!.toDouble() / 100);
-        if (_selectedPromo.maxDiscount != null &&
-            _selectedPromo.maxDiscount! > 0) {
-          discountAmount = (calculated.clamp(
-            0.0,
-            _selectedPromo.maxDiscount!.toDouble(),
-          ) as double);
-        } else {
-          discountAmount = calculated;
-        }
-      } else if (_selectedPromo.discountValue != null) {
-        // Fixed discount
-        final maxDiscount =
-            (_selectedPromo.maxDiscount ?? _selectedPromo.discountValue!)
-                .toDouble();
-        discountAmount = ((_selectedPromo.discountValue!.toDouble()).clamp(
-          0.0,
-          maxDiscount,
-        ) as double);
-      }
+      final cartData = {
+        'subtotal': widget.orderDetail.baseAmount,
+        'items': cartItems,
+      };
 
-      setState(() {
-        _appliedPromoCode = promoCode;
-        _appliedPromoName = promoName;
-        _appliedPromoDiscount = discountAmount;
-        debugPrint(
-          '✅ [PROMO APPLIED] Code: $promoCode, Name: $promoName, Discount: $discountAmount',
-        );
-      });
+      debugPrint('📡 Validating voucher: $promoCode');
+      debugPrint('📋 Cart data: $cartData');
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Promo "$promoName" berhasil diterapkan!'),
-          backgroundColor: Colors.green,
-        ),
+      // Validate voucher with API
+      final voucherRepo = context.read<VoucherRepository>();
+      final response = await voucherRepo.validateVoucher(
+        code: promoCode,
+        cart: cartData,
       );
 
-      // Extra debug after setState completes
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        debugPrint(
-          '📋 [AFTER REBUILD] _total: $_total, _payable: $_payable, _appliedPromoDiscount: $_appliedPromoDiscount',
+      if (!mounted) return;
+
+      if (response.success && response.data != null) {
+        final discount = (response.data!.discount as num).toDouble();
+        final finalTotal = (response.data!.finalTotal as num).toDouble();
+        final applicableItems = response.data!.applicableItemsCount;
+
+        debugPrint('✅ Voucher validated successfully');
+        debugPrint('💰 Discount: $discount');
+        debugPrint('💰 Applicable items: $applicableItems');
+        debugPrint('💰 Final total: $finalTotal');
+
+        setState(() {
+          _appliedPromoCode = promoCode;
+          _appliedPromoName = promoName;
+          _appliedPromoDiscount = discount;
+        });
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '✅ Promo "$promoName" berhasil diterapkan!\n'
+              'Potongan: ${formatRp(discount)}\n'
+              'Item yang berlaku: $applicableItems',
+            ),
+            backgroundColor: Colors.green,
+            duration: const Duration(seconds: 3),
+          ),
         );
-      });
+
+        // Extra debug after setState completes
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          debugPrint(
+            '📋 [AFTER REBUILD] _total: $_total, _payable: $_payable, _appliedPromoDiscount: $_appliedPromoDiscount',
+          );
+        });
+      } else {
+        throw Exception(response.message);
+      }
     } catch (e) {
+      debugPrint('❌ Error validating voucher: $e');
       if (!mounted) return;
       setState(() {
         _appliedPromoCode = null;
@@ -397,6 +412,7 @@ class _PaymentModalState extends State<PaymentModal> {
         SnackBar(
           content: Text('Error: ${e.toString()}'),
           backgroundColor: Colors.red,
+          duration: const Duration(seconds: 3),
         ),
       );
     } finally {
