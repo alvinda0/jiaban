@@ -584,7 +584,7 @@ Future<void> showOrderDetailDialog(
 
   return showDialog(
     context: context,
-    barrierDismissible: false,
+    barrierDismissible: true,
     builder: (dialogContext) => StatefulBuilder(
       builder: (context, setState) {
         // Load data if not loaded yet OR if refresh is needed
