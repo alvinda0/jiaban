@@ -346,6 +346,20 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
     // Clear any existing bills
     _bills.clear();
 
+    // Determine split mode based on first split with items
+    // If any split has items → it's Per Item mode
+    // If all splits have no items → it's Per Amount mode
+    bool hasItems = false;
+    for (final split in widget.existingSplits!) {
+      if (split.items.isNotEmpty) {
+        hasItems = true;
+        break;
+      }
+    }
+
+    _mode = hasItems ? SplitMode.item : SplitMode.nominal;
+    debugPrint('🔍 Detected split mode: $_mode (hasItems=$hasItems)');
+
     for (int i = 0; i < widget.existingSplits!.length; i++) {
       final split = widget.existingSplits![i];
       final bill = _Bill(split.name.isNotEmpty ? split.name : 'Bill ${i + 1}');
@@ -368,7 +382,9 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
       _bills.add(bill);
     }
 
-    debugPrint('✅ Loaded ${_bills.length} bills from existing splits');
+    debugPrint(
+      '✅ Loaded ${_bills.length} bills from existing splits (mode=$_mode)',
+    );
     debugPrint('📊 Bills data:');
     for (int i = 0; i < _bills.length; i++) {
       final bill = _bills[i];
@@ -422,7 +438,37 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
       // Get promo code from order if exists
       final promoCode = widget.orderDetail.promoCode;
 
-      // Create a temporary OrderDetail with split bill amount
+      // Determine which items to use based on split mode
+      late final List<OrderDetailItem> itemsForValidation;
+
+      if (_mode == SplitMode.item) {
+        // Per Item mode: Filter to only items in this split bill
+        final splitItemIds = split.items
+            .map((item) => item.orderDetailId)
+            .toSet();
+        itemsForValidation = widget.orderDetail.items
+            .where((item) => splitItemIds.contains(item.id))
+            .toList();
+
+        debugPrint(
+          '📦 Split "${split.name}" (Per Item mode) contains ${itemsForValidation.length} items',
+        );
+        for (final item in itemsForValidation) {
+          debugPrint('   - ${item.productName} (ID: ${item.id})');
+        }
+      } else {
+        // Per Amount (Nominal) mode: Use ALL items from order
+        itemsForValidation = widget.orderDetail.items;
+
+        debugPrint(
+          '💰 Split "${split.name}" (Per Amount mode) using all ${itemsForValidation.length} items',
+        );
+        for (final item in itemsForValidation) {
+          debugPrint('   - ${item.productName} (ID: ${item.id})');
+        }
+      }
+
+      // Create a temporary OrderDetail with split bill amount and filtered items
       final billOrderDetail = OrderDetail(
         id: widget.orderDetail.id,
         orderNumber: widget.orderDetail.orderNumber,
@@ -447,7 +493,7 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
         referralCode: widget.orderDetail.referralCode,
         commissionStatus: widget.orderDetail.commissionStatus,
         createdAt: widget.orderDetail.createdAt,
-        items: widget.orderDetail.items,
+        items: itemsForValidation, // ✅ Items based on split mode
         paymentMethods: [],
       );
 

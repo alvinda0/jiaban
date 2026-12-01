@@ -647,6 +647,40 @@ class _OrdersPageState extends State<OrdersPage> {
     }
   }
 
+  // Show dialog to move items between split bills
+  Future<void> _showMoveItemDialog(String orderId) async {
+    try {
+      final repository = context.read<OrderRepository>();
+
+      // Fetch order detail to get current split structure
+      final orderDetail = await repository.getOrderDetailObject(orderId);
+
+      if (!mounted) return;
+
+      // Show snackbar that feature is coming soon
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('🚀 Fitur Pindah Item akan segera hadir'),
+          backgroundColor: Colors.blue,
+        ),
+      );
+
+      // TODO: Implement move item dialog when backend is ready
+      // For now, we just show a placeholder
+    } catch (e) {
+      debugPrint('❌ Error showing move item dialog: $e');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '❌ Error: ${e.toString().replaceAll('Exception: ', '')}',
+          ),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // Merge
   // ---------------------------------------------------------------------------
@@ -1912,6 +1946,7 @@ class _OrdersPageState extends State<OrdersPage> {
                     onComplete: _completeOrder,
                     onSplit: _showSplitBillDialog,
                     onEditItems: _navigateToEditItems,
+                    onMoveItem: _showMoveItemDialog,
                     isCaptain: _isCaptain,
                     onCancelOrder: _showCancelOrderDialog,
                     onPrint: _showPrintBillDialog,

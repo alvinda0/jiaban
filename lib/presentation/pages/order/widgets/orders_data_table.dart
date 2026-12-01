@@ -18,6 +18,7 @@ class OrdersDataTable extends StatefulWidget {
   final ValueChanged<String>? onComplete;
   final ValueChanged<String>? onSplit;
   final ValueChanged<String>? onEditItems;
+  final ValueChanged<String>? onMoveItem;
   final ValueChanged<String>? onCancelOrder;
   final Function(String orderId, String billType)? onPrint;
   final bool isCaptain;
@@ -36,6 +37,7 @@ class OrdersDataTable extends StatefulWidget {
     this.onComplete,
     this.onSplit,
     this.onEditItems,
+    this.onMoveItem,
     this.onCancelOrder,
     this.onPrint,
     this.isCaptain = false,
@@ -354,6 +356,15 @@ class _OrdersDataTableState extends State<OrdersDataTable> {
                 onPressed: () => widget.onSplit!(order.id),
               ),
             if (showSplitButton) const SizedBox(width: 6),
+            // Show "Pindah Item" button for split orders to move items between bills
+            if (order.isSplit && widget.onMoveItem != null)
+              _actionButton(
+                label: 'Pindah Item',
+                color: Colors.cyan[600]!,
+                onPressed: () => widget.onMoveItem!(order.id),
+              ),
+            if (order.isSplit && widget.onMoveItem != null)
+              const SizedBox(width: 6),
             // Hide "Meja" button if order is fully paid
             if (!isPaidStatus)
               _actionButton(
@@ -424,8 +435,9 @@ class _OrdersDataTableState extends State<OrdersDataTable> {
       style: ElevatedButton.styleFrom(
         backgroundColor: color,
         foregroundColor: Colors.white,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        minimumSize: const Size(60, 36),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        minimumSize: const Size(60, 42),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
       ),
       child:
           child ??
