@@ -41,7 +41,6 @@ import 'presentation/pages/taxes/taxes_page.dart';
 import 'presentation/pages/printer/printer_page.dart';
 import 'presentation/pages/pin/pin_page.dart';
 import 'presentation/pages/placeholder_page.dart';
-import 'presentation/pages/sales/sales_report_page.dart';
 
 // Auto-print service disabled
 // import 'services/auto_print_service.dart';
@@ -183,7 +182,6 @@ class _MyAppState extends State<MyApp> {
               AppRoutes.taxes: (context) => const TaxesPage(),
               AppRoutes.printer: (context) => const PrinterPage(),
               AppRoutes.pin: (context) => const PinPage(),
-              AppRoutes.salesReport: (context) => const SalesReportPage(),
             },
             onGenerateRoute: (settings) {
               final title = AppRoutes.getTitle(settings.name ?? '/');
