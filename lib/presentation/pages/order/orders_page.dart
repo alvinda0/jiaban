@@ -22,6 +22,7 @@ import '../../../data/models/order/split_bill_model.dart';
 import '../../../data/models/order/order_detail.dart' hide PaymentMethod;
 import '../../widgets/payment_modal.dart';
 import '../../widgets/split_bill_dialog.dart';
+import '../../dialogs/move_item_dialog.dart';
 import '../../../data/repositories/printer_repository.dart';
 import '../../../core/services/checker_formatter.dart';
 import '../../../core/services/receipt_formatter.dart';
@@ -61,6 +62,9 @@ class _OrdersPageState extends State<OrdersPage> {
 
   // Statistics key untuk force rebuild
   int _statisticsKey = 0;
+
+  // Store current orders for move item dialog access
+  List<dynamic> _currentOrders = [];
 
   @override
   void initState() {
@@ -652,30 +656,43 @@ class _OrdersPageState extends State<OrdersPage> {
     try {
       final repository = context.read<OrderRepository>();
 
-      // Fetch order detail to get current split structure
+      debugPrint('🔄 Loading order detail for move item dialog: $orderId');
+
+      // Fetch full order detail only once
       final orderDetail = await repository.getOrderDetailObject(orderId);
 
       if (!mounted) return;
 
-      // Show snackbar that feature is coming soon
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('🚀 Fitur Pindah Item akan segera hadir'),
-          backgroundColor: Colors.blue,
+      debugPrint('✅ Order detail loaded, opening move item dialog');
+
+      // Show move item dialog
+      final reloadNeeded = await showDialog<bool>(
+        context: context,
+        barrierDismissible: true,
+        builder: (dialogContext) => MoveItemDialog(
+          orderId: orderId,
+          orderDetail: orderDetail,
+          existingSplits: const [],
+          repository: repository,
+          allOrders: _currentOrders,
         ),
       );
 
-      // TODO: Implement move item dialog when backend is ready
-      // For now, we just show a placeholder
+      // Reload orders if transfer was successful
+      if (reloadNeeded == true) {
+        if (!mounted) return;
+        debugPrint('🔄 Reloading orders after successful transfer');
+        _loadOrders();
+      }
     } catch (e) {
       debugPrint('❌ Error showing move item dialog: $e');
       if (!mounted) return;
+
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-            '❌ Error: ${e.toString().replaceAll('Exception: ', '')}',
-          ),
+          content: Text('Error: ${e.toString().replaceAll('Exception: ', '')}'),
           backgroundColor: Colors.red,
+          duration: const Duration(seconds: 3),
         ),
       );
     }
@@ -1903,6 +1920,9 @@ class _OrdersPageState extends State<OrdersPage> {
         }
 
         if (state is OrderLoaded) {
+          // Store current orders for access in _showMoveItemDialog
+          _currentOrders = state.orders;
+
           if (state.orders.isEmpty) {
             return Center(
               child: Column(

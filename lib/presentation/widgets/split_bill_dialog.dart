@@ -11,6 +11,7 @@ import '../../data/models/order/split_bill_model.dart';
 import '../../data/repositories/order_repository.dart';
 import '../../data/repositories/printer_repository.dart';
 import '../../data/repositories/store_repository.dart';
+import '../../data/repositories/voucher_repository.dart';
 import '../../data/models/printer/printer_config.dart';
 import '../../core/services/receipt_formatter.dart';
 import '../../core/network/dio_client.dart';
@@ -440,6 +441,8 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
 
       // Determine which items to use based on split mode
       late final List<OrderDetailItem> itemsForValidation;
+      late final String?
+      applicablePromoCode; // Will be null if promo not applicable to this split
 
       if (_mode == SplitMode.item) {
         // Per Item mode: Filter to only items in this split bill
@@ -456,9 +459,24 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
         for (final item in itemsForValidation) {
           debugPrint('   - ${item.productName} (ID: ${item.id})');
         }
+
+        // For Per Item mode: Check if promo is applicable to this split
+        // Only use promo if this split has items with matching category/product scope
+        if (promoCode != null && promoCode.isNotEmpty) {
+          // Promo code will be validated by payment modal with filtered items
+          // If split has NO items matching promo scope, promo will return 0 discount
+          applicablePromoCode = promoCode;
+          debugPrint(
+            '✅ Promo code "$promoCode" will be validated for this split',
+          );
+        } else {
+          applicablePromoCode = null;
+        }
       } else {
         // Per Amount (Nominal) mode: Use ALL items from order
         itemsForValidation = widget.orderDetail.items;
+        applicablePromoCode =
+            promoCode; // Use promo for all splits in nominal mode
 
         debugPrint(
           '💰 Split "${split.name}" (Per Amount mode) using all ${itemsForValidation.length} items',
@@ -489,7 +507,8 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
         adjustmentAmount: 0, // No adjustment for split bills
         totalAmount: split.amount, // This is what we pay
         notes: 'Split Bill: ${split.name}',
-        promoCode: promoCode,
+        promoCode:
+            applicablePromoCode ?? '', // ✅ Use applicable promo code or empty
         referralCode: widget.orderDetail.referralCode,
         commissionStatus: widget.orderDetail.commissionStatus,
         createdAt: widget.orderDetail.createdAt,
@@ -500,7 +519,7 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
       await payment_modal.showPaymentModal(
         context,
         orderDetail: billOrderDetail,
-        initialPromoCode: widget.orderDetail.promoCode,
+        initialPromoCode: applicablePromoCode, // ✅ Pass applicable promo code
         onPay: (method, received, promoCode, payable) async {
           await _processBillPayment(
             split,
@@ -523,11 +542,12 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
             debugPrint('⚠️ Print failed: $e');
           }
 
-          // After payment success and print, close the split bill dialog
+          // After payment success and print, close the split bill dialog and reload
           if (mounted) {
             await Future.delayed(const Duration(milliseconds: 500));
             if (mounted) {
-              Navigator.of(context).pop();
+              // Return true to signal that table should be reloaded
+              Navigator.of(context).pop(true);
             }
           }
         },
@@ -1083,21 +1103,78 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
         _buildRequestBody(),
       );
       if (!mounted) return;
-      Navigator.of(context).pop(true);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            _isEditMode
-                ? '✅ Split bill berhasil diupdate'
-                : '✅ Split bill berhasil disimpan',
+
+      // Show success confirmation dialog with split details
+      await showDialog(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('✅ Split Bill Berhasil Disimpan'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _isEditMode
+                      ? 'Split bill berhasil diupdate'
+                      : 'Split bill berhasil dibuat',
+                  style: const TextStyle(fontSize: 14),
+                ),
+                const SizedBox(height: 16),
+                const Text(
+                  'Ringkasan Split:',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                ),
+                const SizedBox(height: 8),
+                ..._bills.map((bill) {
+                  final c = _calc(bill);
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: Colors.grey[100],
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            bill.name,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                            ),
+                          ),
+                          Text(
+                            'Total: ${_formatCurrency(c.total)}',
+                            style: const TextStyle(fontSize: 11),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ],
+            ),
           ),
-          backgroundColor: _success,
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-          ),
+          actions: [
+            ElevatedButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.green,
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('Tutup'),
+            ),
+          ],
         ),
       );
+
+      if (mounted) {
+        Navigator.of(context).pop(true);
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() => _isSaving = false);

@@ -251,9 +251,13 @@ class _OrdersDataTableState extends State<OrdersDataTable> {
 
     // Show Split Bill button if:
     // 1. Order can be split (not paid yet) OR
-    // 2. Order is already split (to view/edit splits)
+    // 2. Order is already split (to view/edit splits regardless of payment status)
     final showSplitButton =
         widget.onSplit != null && (!hasPaidPayment || order.isSplit);
+
+    debugPrint(
+      '🔍 Split button check: isSplit=${order.isSplit}, hasPaidPayment=$hasPaidPayment, showButton=$showSplitButton',
+    );
 
     // If order is void, hide all action buttons except Detail (for viewing)
     if (isVoid) {
@@ -298,14 +302,14 @@ class _OrdersDataTableState extends State<OrdersDataTable> {
           children: [
             _actionButton(
               label: 'Detail',
-              color: Colors.blue[600]!,
+              color: Colors.grey[600]!,
               onPressed: () => widget.onDetail(order.id),
             ),
             const SizedBox(width: 6),
             if (canProcess)
               _actionButton(
                 label: 'Proses',
-                color: Colors.blue[600]!,
+                color: Colors.cyan[600]!,
                 onPressed: isProcessing
                     ? null
                     : () => widget.onProcess(order.id),
@@ -356,14 +360,18 @@ class _OrdersDataTableState extends State<OrdersDataTable> {
                 onPressed: () => widget.onSplit!(order.id),
               ),
             if (showSplitButton) const SizedBox(width: 6),
-            // Show "Pindah Item" button for split orders to move items between bills
-            if (order.isSplit && widget.onMoveItem != null)
+            // Show "Pindah Item" button when order status is pending or processing
+            if (widget.onMoveItem != null &&
+                (order.status.toLowerCase() == 'pending' ||
+                    order.status.toLowerCase() == 'processing'))
               _actionButton(
                 label: 'Pindah Item',
                 color: Colors.cyan[600]!,
                 onPressed: () => widget.onMoveItem!(order.id),
               ),
-            if (order.isSplit && widget.onMoveItem != null)
+            if (widget.onMoveItem != null &&
+                (order.status.toLowerCase() == 'pending' ||
+                    order.status.toLowerCase() == 'processing'))
               const SizedBox(width: 6),
             // Hide "Meja" button if order is fully paid
             if (!isPaidStatus)

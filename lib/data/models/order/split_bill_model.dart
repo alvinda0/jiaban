@@ -32,38 +32,53 @@ class SplitBillModel {
   });
 
   factory SplitBillModel.fromJson(Map<String, dynamic> json) {
+    // Helper to parse amount safely (string atau int to int)
+    int parseAmount(dynamic value) {
+      if (value == null) return 0;
+      if (value is int) return value;
+      if (value is double) return value.toInt();
+      if (value is String) {
+        final parsed = double.tryParse(value);
+        return parsed?.toInt() ?? 0;
+      }
+      return 0;
+    }
+
     // Parse items - handle both array and number (count)
     List<SplitBillItem> parseItems(dynamic itemsData) {
       if (itemsData == null) return [];
-      
+
       // If items is a number (item count), return empty list
       if (itemsData is num) return [];
-      
+
       // If items is a list, parse each item
       if (itemsData is List) {
-        return itemsData
-            .map((item) => SplitBillItem.fromJson(item))
-            .toList();
+        return itemsData.map((item) => SplitBillItem.fromJson(item)).toList();
       }
-      
+
       return [];
     }
-    
+
     return SplitBillModel(
       id: json['id'] ?? '',
       name: json['name'] ?? json['label'] ?? '',
       status: json['status'] ?? '',
-      subtotal: json['subtotal'] ?? 0,
-      discountAmount: json['discount_amount'] ?? json['discount_total'] ?? 0,
-      serviceChargeAmount: json['service_charge_amount'] ?? json['service_charge_total'] ?? 0,
-      taxAmount: json['tax_amount'] ?? json['tax_total'] ?? 0,
-      amount: json['amount'] ?? json['grand_total'] ?? 0,
-      paidAmount: json['paid_amount'] ?? json['paid_total'] ?? 0,
+      subtotal: parseAmount(json['subtotal']),
+      discountAmount: parseAmount(
+        json['discount_amount'] ?? json['discount_total'],
+      ),
+      serviceChargeAmount: parseAmount(
+        json['service_charge_amount'] ?? json['service_charge_total'],
+      ),
+      taxAmount: parseAmount(json['tax_amount'] ?? json['tax_total']),
+      amount: parseAmount(json['amount'] ?? json['grand_total']),
+      paidAmount: parseAmount(json['paid_amount'] ?? json['paid_total']),
       complimentary: json['complimentary'] ?? json['is_complimentary'] ?? false,
       notes: json['notes'] ?? '',
       paymentMethod: json['payment_method'],
       items: parseItems(json['items']),
-      payments: (json['payments'] as List<dynamic>?)
+      payments:
+          (json['payments'] as List<dynamic>?)
               ?.map((p) => BillPayment.fromJson(p))
               .toList() ??
           [],
@@ -112,7 +127,8 @@ class BillPayment {
 
     return BillPayment(
       id: json['id'] ?? '',
-      paymentMethodName: json['payment_method_name'] ?? json['payment_method_type'] ?? '',
+      paymentMethodName:
+          json['payment_method_name'] ?? json['payment_method_type'] ?? '',
       paymentMethodType: json['payment_method_type'] ?? '',
       amount: parseOptionalAmount(json['amount']) ?? 0,
       tenderedAmount: parseOptionalAmount(json['tendered_amount']),
@@ -124,7 +140,7 @@ class BillPayment {
 
 class SplitBillItem {
   final String orderDetailId;
-  final String? productName;  // Add product name from backend
+  final String? productName; // Add product name from backend
   final int quantity;
   final int unitPrice;
   final int? totalPrice;
@@ -140,7 +156,7 @@ class SplitBillItem {
   factory SplitBillItem.fromJson(Map<String, dynamic> json) {
     return SplitBillItem(
       orderDetailId: json['order_item_id'] ?? json['order_detail_id'] ?? '',
-      productName: json['product_name'],  // Parse from backend
+      productName: json['product_name'], // Parse from backend
       quantity: json['qty'] ?? json['quantity'] ?? 0,
       unitPrice: json['unit_price'] ?? 0,
       totalPrice: json['amount'] ?? json['total_price'],
