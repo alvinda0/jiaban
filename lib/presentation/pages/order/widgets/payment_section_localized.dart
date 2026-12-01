@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -9,6 +10,7 @@ import '../../../../core/localization/app_localizations.dart';
 import '../../../../core/providers/language_provider.dart';
 import '../../../../data/models/promotion/promo_validation_response.dart';
 import '../../../../data/models/voucher/voucher_model.dart';
+import '../../../../data/models/voucher/voucher_validation_response.dart';
 import '../../../../data/models/tables/qr_code_model.dart';
 import 'order_list_section.dart';
 
@@ -403,6 +405,7 @@ class PaymentSectionLocalized extends StatelessWidget {
                                 onVoucherChanged(value);
                                 if (value != null && value.isNotEmpty) {
                                   promoCodeController.text = value;
+                                  // Validate the selected voucher
                                   Future.microtask(() => onValidatePromoCode());
                                 } else {
                                   promoCodeController.text = '';

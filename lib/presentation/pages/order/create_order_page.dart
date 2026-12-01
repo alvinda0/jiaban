@@ -22,7 +22,6 @@ import '../../widgets/app_drawer.dart';
 import '../../../data/models/product/product_response.dart';
 import '../../../data/models/voucher/voucher_model.dart';
 import '../../../data/repositories/order_repository.dart';
-import '../../../data/repositories/promotion_repository.dart';
 import '../../../data/repositories/qr_code_repository.dart';
 import '../../../data/repositories/voucher_repository.dart';
 import '../../../data/repositories/store_repository.dart';
@@ -35,7 +34,6 @@ import 'widgets/payment_section_localized.dart';
 import '../../../data/repositories/printer_repository.dart';
 import '../../../core/services/receipt_formatter.dart';
 import '../../../core/network/dio_client.dart';
-import '../../widgets/payment_modal.dart';
 import '../../../data/models/printer/printer_config.dart';
 
 class CreateOrderPage extends StatefulWidget {
@@ -230,6 +228,111 @@ class _CreateOrderPageState extends State<CreateOrderPage> {
     _overlayEntry = null;
   }
 
+  /// Validate and apply voucher code
+  Future<void> _validateVoucherCode(String? voucherCode) async {
+    if (voucherCode == null || voucherCode.isEmpty) {
+      setState(() {
+        _selectedVoucherCode = null;
+        _promoCodeController.clear();
+        _appliedPromo = null;
+      });
+      return;
+    }
+
+    try {
+      final voucherRepository = context.read<VoucherRepository>();
+
+      // Build cart data matching API requirements
+      // Each item must include: product_id, category_id, quantity, price
+      final cartItems = _cart.values.map((item) {
+        return {
+          'product_id': item.product.id,
+          'category_id': item.product.categoryId,
+          'quantity': item.quantity,
+          'price': item.product.price.toStringAsFixed(2),
+        };
+      }).toList();
+
+      final cartData = {
+        'subtotal': _calculateTotalAmount().toInt(),
+        'items': cartItems,
+      };
+
+      debugPrint('📡 Validating voucher: $voucherCode with cart data');
+      debugPrint('   Items count: ${cartItems.length}');
+      debugPrint('   Subtotal: ${cartData['subtotal']}');
+
+      // Call the updated validateVoucher method
+      final response = await voucherRepository.validateVoucher(
+        code: voucherCode,
+        cart: cartData,
+      );
+
+      if (response.success && response.data != null) {
+        debugPrint('✅ Voucher validated successfully');
+        debugPrint(
+          '💰 Discount: ${response.data!.discount}, Applicable items: ${response.data!.applicableItemsCount}',
+        );
+        debugPrint('💰 Final Total: ${response.data!.finalTotal}');
+
+        // Convert VoucherValidationResponse to PromoValidation for UI compatibility
+        if (mounted) {
+          setState(() {
+            _selectedVoucherCode = voucherCode;
+            _promoCodeController.text = voucherCode;
+
+            // Store discount info in PromoValidation object
+            _appliedPromo = PromoValidation(
+              id: response.data!.voucher.id,
+              name: response.data!.voucher.name,
+              description:
+                  'Kategori: ${response.data!.voucher.scopeInfo.map((s) => s.name).join(", ")}',
+              discountType: response.data!.voucher.discountType,
+              discountValue: (response.data!.discount as num).toDouble(),
+              maxDiscount: (response.data!.discount as num).toInt(),
+              promoCode: voucherCode,
+              bundle: null,
+            );
+          });
+
+          // Show success message with discount details
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                '✅ Voucher diterapkan: ${response.data!.voucher.name}\n'
+                'Potongan: Rp ${(response.data!.discount as num).toInt()}\n'
+                'Total akhir: Rp ${(response.data!.finalTotal as num).toInt()}',
+              ),
+              backgroundColor: Colors.green,
+              duration: const Duration(seconds: 3),
+            ),
+          );
+        }
+      } else {
+        throw Exception(response.message);
+      }
+    } catch (e) {
+      debugPrint('❌ Error validating voucher: $e');
+
+      if (mounted) {
+        // Clear applied voucher on error
+        setState(() {
+          _selectedVoucherCode = null;
+          _promoCodeController.clear();
+          _appliedPromo = null;
+        });
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('❌ Voucher tidak valid: $e'),
+            backgroundColor: Colors.red,
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
+    }
+  }
+
   // Helper to generate unique cart key from product and variants
   String _generateCartKey(
     String productId,
@@ -350,162 +453,12 @@ class _CreateOrderPageState extends State<CreateOrderPage> {
     }
   }
 
-  /// Validate promo code dengan caching
-  Future<void> _validatePromoCode() async {
-    final promoCode = _promoCodeController.text.trim();
-
-    if (promoCode.isEmpty) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Masukkan kode promo terlebih dahulu'),
-            backgroundColor: Colors.orange,
-          ),
-        );
-      }
-      return;
-    }
-
-    try {
-      final cacheService = context.read<CacheService>();
-
-      // Try cache first
-      final cachedValidation = await cacheService.getCachedPromoValidation(
-        promoCode,
-      );
-      if (cachedValidation != null) {
-        debugPrint('✅ Using cached promo validation for: $promoCode');
-        final validationJson =
-            jsonDecode(cachedValidation) as Map<String, dynamic>;
-
-        if (mounted) {
-          setState(() {
-            _appliedPromo = PromoValidation.fromJson(validationJson);
-          });
-
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('✅ Promo diterapkan: ${_appliedPromo!.name}'),
-              backgroundColor: Colors.green,
-              duration: const Duration(seconds: 2),
-            ),
-          );
-        }
-        return;
-      }
-
-      // No cache - fetch from API
-      debugPrint('📡 No cached validation, calling API for promo: $promoCode');
-      final promotionRepository = context.read<PromotionRepository>();
-
-      // Prepare cart data for validation
-      final cartData = {
-        'subtotal': _calculateTotalAmount().toInt(),
-        'items': _cart.values.map((item) {
-          return {'product_id': item.product.id, 'quantity': item.quantity};
-        }).toList(),
-      };
-
-      debugPrint('📋 Cart data for validation: $cartData');
-
-      final response = await promotionRepository.validatePromoCode(
-        promoCode,
-        cart: cartData,
-      );
-
-      // Cache the validation result
-      if (response.success && response.data != null) {
-        await cacheService.cachePromoValidation(
-          promoCode,
-          jsonEncode({
-            'id': response.data!.id,
-            'name': response.data!.name,
-            'description': response.data!.description,
-            'discount_type': response.data!.discountType,
-            'discount_value': response.data!.discountValue,
-            'max_discount': response.data!.maxDiscount,
-            'promo_code': response.data!.promoCode,
-            'bundle': response.data!.bundle,
-          }),
-        );
-
-        if (mounted) {
-          setState(() {
-            _appliedPromo = response.data;
-          });
-
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('✅ Promo diterapkan: ${response.data!.name}'),
-              backgroundColor: Colors.green,
-              duration: const Duration(seconds: 2),
-            ),
-          );
-        }
-      } else {
-        throw Exception(response.message);
-      }
-    } on SocketException catch (e) {
-      debugPrint('❌ Network error validating promo: $e');
-
-      // Try fallback to stale cache
-      try {
-        final cacheService = context.read<CacheService>();
-        final staleCached = await cacheService.getCachedPromoValidation(
-          promoCode,
-          maxAge: Duration(days: 7),
-        );
-
-        if (staleCached != null) {
-          debugPrint('⚠️ Using stale cached promo validation as fallback');
-          final validationJson =
-              jsonDecode(staleCached) as Map<String, dynamic>;
-
-          if (mounted) {
-            setState(() {
-              _appliedPromo = PromoValidation.fromJson(validationJson);
-            });
-
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('⚠️ Menggunakan promo offline (data lama)'),
-                backgroundColor: Colors.orange,
-              ),
-            );
-          }
-          return;
-        }
-      } catch (e) {
-        debugPrint('⚠️ Fallback cache failed: $e');
-      }
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('❌ Tidak dapat validasi promo - jaringan error'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-    } catch (e) {
-      debugPrint('❌ Error validating promo: $e');
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('❌ Promo tidak valid: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-    }
-  }
-
   /// Helper untuk hitung total amount
   double _calculateTotalAmount() {
     return _cart.values.fold(
       0,
-      (sum, item) => sum + (item.product.basePrice * item.quantity),
+      (sum, item) =>
+          sum + ((item.product.price as num).toDouble() * item.quantity),
     );
   }
 
@@ -832,10 +785,10 @@ class _CreateOrderPageState extends State<CreateOrderPage> {
         Navigator.of(context).pop();
 
         // Print in background without blocking UI
-        // Gunakan _printPaymentReceipt dengan PaymentMethod kosong untuk pending orders
+        // Gunakan label metode pembayaran kosong untuk pending orders
         _printPaymentReceipt(
               orderId,
-              PaymentMethod('', 'Pesanan Sedang Diproses', Icons.receipt),
+              'Pesanan Sedang Diproses',
               0,
               0,
               0,
@@ -868,13 +821,6 @@ class _CreateOrderPageState extends State<CreateOrderPage> {
             ),
           );
         }
-
-        // Optional: Uncomment below if you want to show payment dialog automatically
-        // final shouldPay = await _showSuccessDialog(orderId, totalAmount);
-        // if (!mounted) return;
-        // if (shouldPay == true) {
-        //   await _showPaymentDialog(orderId, totalAmount, orderDataResponse);
-        // }
       }
     } on SocketException catch (e) {
       debugPrint('❌ Network error - Order going to queue: $e');
@@ -1003,7 +949,7 @@ class _CreateOrderPageState extends State<CreateOrderPage> {
   /// Print receipt menggunakan format _printPaymentReceipt yang sama dengan orders_page
   Future<void> _printPaymentReceipt(
     String orderId,
-    PaymentMethod method,
+    String paymentMethodLabel,
     double amount,
     double received,
     double changeAmount, {
@@ -1146,7 +1092,7 @@ class _CreateOrderPageState extends State<CreateOrderPage> {
             orderId: orderNumber,
             paymentTime: DateTime.now(),
             totalAmount: grandTotal,
-            paymentMethod: isPending ? '' : method.label,
+            paymentMethod: isPending ? '' : paymentMethodLabel,
             storeName: storeName,
             storeAddress: storeAddress,
             storePhone: storePhone,
@@ -1188,7 +1134,7 @@ class _CreateOrderPageState extends State<CreateOrderPage> {
             orderId: orderNumber,
             paymentTime: DateTime.now(),
             totalAmount: grandTotal,
-            paymentMethod: method.label,
+            paymentMethod: paymentMethodLabel,
             storeName: storeName,
             storeAddress: storeAddress,
             storePhone: storePhone,
@@ -1525,7 +1471,13 @@ class _CreateOrderPageState extends State<CreateOrderPage> {
                   selectedVoucherCode: _selectedVoucherCode,
                   onOrderMethodChanged: (method) =>
                       setState(() => _orderMethod = method),
-                  onValidatePromoCode: _validatePromoCode,
+                  onValidatePromoCode: () {
+                    // Validate the selected voucher
+                    if (_selectedVoucherCode != null &&
+                        _selectedVoucherCode!.isNotEmpty) {
+                      _validateVoucherCode(_selectedVoucherCode);
+                    }
+                  },
                   onRemovePromo: () {
                     _resetBundleQuantities();
                     setState(() {

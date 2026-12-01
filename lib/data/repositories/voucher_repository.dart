@@ -1,6 +1,8 @@
 import 'package:dio/dio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../models/voucher/voucher_model.dart';
+import '../models/voucher/voucher_validation_response.dart';
 
 class VoucherRepository {
   final Dio _dio;
@@ -21,10 +23,11 @@ class VoucherRepository {
   Future<List<VoucherModel>> getVouchers() async {
     try {
       final storeId = await _getStoreId();
-      
-      final response = await _dio.get('/vouchers', queryParameters: {
-        'store_id': storeId,
-      });
+
+      final response = await _dio.get(
+        '/vouchers',
+        queryParameters: {'store_id': storeId},
+      );
 
       // Response: { success: true, data: [...] }
       final List<dynamic> data = response.data['data'] ?? [];
@@ -38,7 +41,7 @@ class VoucherRepository {
   Future<VoucherModel> getVoucher(String id) async {
     try {
       final response = await _dio.get('/vouchers/$id');
-      
+
       // Response: { success: true, data: {...} }
       return VoucherModel.fromJson(response.data['data']);
     } catch (e) {
@@ -109,7 +112,7 @@ class VoucherRepository {
       }
 
       final response = await _dio.post('/vouchers', data: data);
-      
+
       // Response: { success: true, data: {...} }
       return VoucherModel.fromJson(response.data['data']);
     } catch (e) {
@@ -159,7 +162,7 @@ class VoucherRepository {
       if (isActive != null) data['is_active'] = isActive;
 
       final response = await _dio.put('/vouchers/$id', data: data);
-      
+
       // Response: { success: true, data: {...} }
       return VoucherModel.fromJson(response.data['data']);
     } catch (e) {
@@ -177,29 +180,61 @@ class VoucherRepository {
   }
 
   // Validate voucher (for cart checkout)
-  Future<Map<String, dynamic>> validateVoucher({
+  // Request body:
+  // {
+  //   "code": "MINUMAN",
+  //   "cart": {
+  //     "subtotal": 77000,
+  //     "items": [
+  //       {
+  //         "product_id": "362ffe03-c7c6-4d23-91b0-af59af8ff560",
+  //         "category_id": "f710de0c-b399-44bc-8f22-837ea0961130",
+  //         "quantity": 2,
+  //         "price": "12000.00"
+  //       },
+  //       ...
+  //     ]
+  //   }
+  // }
+  Future<VoucherValidationResponse> validateVoucher({
     required String code,
-    required double subtotal,
-    required List<Map<String, dynamic>> items,
-    String? userId,
+    required Map<String, dynamic> cart,
   }) async {
     try {
-      final data = {
-        'code': code,
-        'cart': {
-          'subtotal': subtotal,
-          'items': items,
-        },
-      };
-
-      if (userId != null) {
-        data['user_id'] = userId;
-      }
+      final data = {'code': code, 'cart': cart};
 
       final response = await _dio.post('/vouchers/validate', data: data);
-      
-      // Response: { success: true, data: {...} }
-      return response.data['data'];
+
+      // Response:
+      // {
+      //   "success": true,
+      //   "message": "Voucher is valid",
+      //   "data": {
+      //     "voucher": {
+      //       "id": "...",
+      //       "code": "MINUMAN",
+      //       "name": "minuman",
+      //       "type": "discount",
+      //       "discount_type": "percentage",
+      //       "bundle_product_id": null,
+      //       "bundle_qty": null,
+      //       "scope_type": "category",
+      //       "scope_info": [
+      //         {
+      //           "id": "f710de0c-b399-44bc-8f22-837ea0961130",
+      //           "name": "Minuman (喝)"
+      //         }
+      //       ]
+      //     },
+      //     "discount": 7200,
+      //     "applicable_items_count": 1,
+      //     "applicable_subtotal": 24000,
+      //     "bundleApplied": false,
+      //     "bundleItemCount": 0,
+      //     "finalTotal": 69800
+      //   }
+      // }
+      return VoucherValidationResponse.fromJson(response.data);
     } catch (e) {
       throw Exception('Failed to validate voucher: $e');
     }
