@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:jiaban/presentation/pages/tables/utils/table_sorter.dart';
 
 import '../../../../data/models/order/order_detail.dart';
 import 'cancel_order_dialog.dart';
@@ -269,6 +270,11 @@ Future<String?> showTransferTableDialog(
   String? selectedTableId;
   String? selectedTableNumber;
 
+  // Sort tables menggunakan TableSorter
+  final sortedTables = TableSorter.sortTablesByFloor<Map<String, dynamic>>(
+    tables.cast<Map<String, dynamic>>(),
+    (table) => (table['number'] ?? table['table_number'] ?? '').toString(),
+  );
   return showDialog<String>(
     context: context,
     builder: (dialogContext) => StatefulBuilder(
@@ -368,9 +374,9 @@ Future<String?> showTransferTableDialog(
                                 crossAxisSpacing: 12,
                                 mainAxisSpacing: 12,
                               ),
-                          itemCount: tables.length,
+                          itemCount: sortedTables.length,
                           itemBuilder: (context, index) {
-                            final table = tables[index] as Map<String, dynamic>;
+                            final table = sortedTables[index];
                             final tableNumber =
                                 (table['number'] ?? table['table_number'])
                                     ?.toString() ??
@@ -389,9 +395,24 @@ Future<String?> showTransferTableDialog(
                               return const SizedBox.shrink();
                             }
 
-                            // Type label
+                            // Type label dan warna berdasarkan tipe meja
                             String typeLabel = 'Reguler';
                             IconData typeIcon = Icons.restaurant;
+                            List<Color> gradientColors = [
+                              const Color(0xFF5B56E5),
+                              const Color(0xFF7C78F0),
+                            ];
+                            Color accentColor = const Color(0xFF5B56E5);
+
+                            // Jika meja terisi, gunakan warna merah
+                            if (isOccupied) {
+                              gradientColors = [
+                                const Color(0xFFFF5252),
+                                const Color(0xFFFF6E6E),
+                              ];
+                              accentColor = const Color(0xFFFF5252);
+                            }
+
                             if (tableType == 'lantai2') {
                               typeLabel = 'Lantai 2';
                               typeIcon = Icons.stairs;
@@ -399,7 +420,7 @@ Future<String?> showTransferTableDialog(
                               typeLabel = 'Take Away';
                               typeIcon = Icons.shopping_bag_outlined;
                             } else if (tableType == 'vvip') {
-                              typeLabel = 'VVIP';
+                              typeLabel = 'Club 21';
                               typeIcon = Icons.star;
                             }
 
@@ -416,14 +437,31 @@ Future<String?> showTransferTableDialog(
                                 child: Container(
                                   padding: const EdgeInsets.all(16),
                                   decoration: BoxDecoration(
-                                    color: Colors.white,
+                                    gradient: LinearGradient(
+                                      begin: Alignment.topLeft,
+                                      end: Alignment.bottomRight,
+                                      colors: isSelected
+                                          ? [
+                                              accentColor,
+                                              accentColor.withOpacity(0.7),
+                                            ]
+                                          : gradientColors,
+                                    ),
                                     borderRadius: BorderRadius.circular(8),
                                     border: Border.all(
                                       color: isSelected
-                                          ? const Color(0xFF2196F3)
+                                          ? accentColor
                                           : const Color(0xFFE0E0E0),
                                       width: isSelected ? 2 : 1,
                                     ),
+                                    boxShadow: [
+                                      if (isSelected)
+                                        BoxShadow(
+                                          color: accentColor.withOpacity(0.3),
+                                          blurRadius: 8,
+                                          offset: const Offset(0, 2),
+                                        ),
+                                    ],
                                   ),
                                   child: Column(
                                     mainAxisAlignment: MainAxisAlignment.center,
@@ -434,12 +472,10 @@ Future<String?> showTransferTableDialog(
                                         children: [
                                           Text(
                                             tableNumber,
-                                            style: TextStyle(
+                                            style: const TextStyle(
                                               fontSize: 24,
                                               fontWeight: FontWeight.bold,
-                                              color: isSelected
-                                                  ? const Color(0xFF2196F3)
-                                                  : const Color(0xFF1A1A1A),
+                                              color: Colors.white,
                                             ),
                                           ),
                                           if (isOccupied) ...[
@@ -451,14 +487,14 @@ Future<String?> showTransferTableDialog(
                                                     vertical: 2,
                                                   ),
                                               decoration: BoxDecoration(
-                                                color: Colors.orange[100],
+                                                color: Colors.white,
                                                 borderRadius:
                                                     BorderRadius.circular(4),
                                               ),
-                                              child: Icon(
+                                              child: const Icon(
                                                 Icons.people,
                                                 size: 12,
-                                                color: Colors.orange[700],
+                                                color: Color(0xFFFF5252),
                                               ),
                                             ),
                                           ],
@@ -469,17 +505,17 @@ Future<String?> showTransferTableDialog(
                                         mainAxisAlignment:
                                             MainAxisAlignment.center,
                                         children: [
-                                          Icon(
-                                            typeIcon,
+                                          const Icon(
+                                            Icons.restaurant,
                                             size: 14,
-                                            color: const Color(0xFF666666),
+                                            color: Colors.white,
                                           ),
                                           const SizedBox(width: 4),
                                           Text(
                                             typeLabel,
                                             style: const TextStyle(
                                               fontSize: 12,
-                                              color: Color(0xFF666666),
+                                              color: Colors.white,
                                             ),
                                           ),
                                         ],

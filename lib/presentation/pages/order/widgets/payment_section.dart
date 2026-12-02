@@ -11,6 +11,7 @@ import '../../../../data/models/promotion/promo_validation_response.dart';
 import '../../../../data/models/voucher/voucher_model.dart';
 import '../../../../data/models/tables/qr_code_model.dart';
 import 'order_list_section.dart';
+import '../../tables/utils/table_sorter.dart';
 
 class PaymentSection extends StatelessWidget {
   final TextEditingController customerNameController;
@@ -216,14 +217,20 @@ class PaymentSection extends StatelessWidget {
                         ? TextEditingValue(text: selectedTableNumber!)
                         : null,
                     optionsBuilder: (TextEditingValue textEditingValue) {
-                      if (textEditingValue.text.isEmpty) {
-                        return filteredTables;
-                      }
-                      return filteredTables.where((table) {
-                        return table.tableNumber.toLowerCase().contains(
-                          textEditingValue.text.toLowerCase(),
-                        );
-                      });
+                      final filtered = textEditingValue.text.isEmpty
+                          ? filteredTables
+                          : filteredTables.where((table) {
+                              return table.tableNumber.toLowerCase().contains(
+                                textEditingValue.text.toLowerCase(),
+                              );
+                            }).toList();
+
+                      // Sort tables menggunakan TableSorter (hanya jika ada yang difilter)
+                      if (filtered.isEmpty) return filtered;
+                      return TableSorter.sortTablesByFloor(
+                        filtered,
+                        (table) => table.tableNumber,
+                      );
                     },
                     displayStringForOption: (QrCodeModel table) =>
                         table.tableNumber,

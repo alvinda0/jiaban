@@ -49,16 +49,19 @@ class OrdersDataTable extends StatefulWidget {
 
 class _OrdersDataTableState extends State<OrdersDataTable> {
   late ScrollController _verticalScrollController;
+  late ScrollController _horizontalScrollController;
 
   @override
   void initState() {
     super.initState();
     _verticalScrollController = ScrollController();
+    _horizontalScrollController = ScrollController();
   }
 
   @override
   void dispose() {
     _verticalScrollController.dispose();
+    _horizontalScrollController.dispose();
     super.dispose();
   }
 
@@ -76,41 +79,53 @@ class _OrdersDataTableState extends State<OrdersDataTable> {
       decimalDigits: 0,
     );
 
-    return RawScrollbar(
-      controller: _verticalScrollController,
-      thumbVisibility: true,
-      trackVisibility: true,
-      thickness: 8,
-      radius: const Radius.circular(4),
-      child: SingleChildScrollView(
-        controller: _verticalScrollController,
-        scrollDirection: Axis.vertical,
-        child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: DataTable(
-            headingRowHeight: 40,
-            dataRowMinHeight: 65,
-            dataRowMaxHeight: 65,
-            columnSpacing: 24,
-            horizontalMargin: 20,
-            headingRowColor: WidgetStateProperty.all(Colors.grey[200]),
-            columns: [
-              if (widget.isMergeMode) _column('Pilih'),
-              _column('No. Pesanan'),
-              _column('Meja'),
-              _column('Customer'),
-              _column('Status Pesanan'),
-              _column('Status Masakan'),
-              _column('Metode Pembayaran'),
-              _column('Total'),
-              _column('Action'),
-            ],
-            rows: widget.orders
-                .map((o) => _buildRow(o, currencyFormat))
-                .toList(),
+    return Column(
+      children: [
+        Expanded(
+          child: SingleChildScrollView(
+            controller: _horizontalScrollController,
+            scrollDirection: Axis.horizontal,
+            child: RawScrollbar(
+              controller: _verticalScrollController,
+              thumbVisibility: true,
+              trackVisibility: true,
+              thickness: 8,
+              radius: const Radius.circular(4),
+              child: SingleChildScrollView(
+                controller: _verticalScrollController,
+                scrollDirection: Axis.vertical,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minWidth: MediaQuery.of(context).size.width,
+                  ),
+                  child: DataTable(
+                    headingRowHeight: 40,
+                    dataRowMinHeight: 65,
+                    dataRowMaxHeight: 65,
+                    columnSpacing: 24,
+                    horizontalMargin: 20,
+                    headingRowColor: WidgetStateProperty.all(Colors.grey[200]),
+                    columns: [
+                      if (widget.isMergeMode) _column('Pilih'),
+                      _column('No. Pesanan'),
+                      _column('Meja'),
+                      _column('Customer'),
+                      _column('Status Pesanan'),
+                      _column('Status Masakan'),
+                      _column('Metode Pembayaran'),
+                      _column('Total'),
+                      _column('Action'),
+                    ],
+                    rows: widget.orders
+                        .map((o) => _buildRow(o, currencyFormat))
+                        .toList(),
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
-      ),
+      ],
     );
   }
 

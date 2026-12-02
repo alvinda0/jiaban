@@ -28,6 +28,7 @@ import '../../../data/models/promotion/promo_validation_response.dart';
 import '../../../data/models/tables/qr_code_model.dart';
 import 'widgets/products_section.dart';
 import 'widgets/order_list_section.dart';
+import '../tables/utils/table_sorter.dart';
 import 'widgets/payment_section_localized.dart';
 import '../../../data/repositories/printer_repository.dart';
 import '../../../core/services/receipt_formatter.dart';
@@ -123,10 +124,13 @@ class _CreateOrderPageState extends State<CreateOrderPage> {
 
       debugPrint('📊 Total tables from API: ${response.qrcodes.length}');
 
+      // Sort tables menggunakan TableSorter
+      final sortedTables = _sortTables(response.qrcodes);
+
       if (mounted) {
         setState(() {
-          _tables = response.qrcodes;
-          _filteredTables = response.qrcodes;
+          _tables = sortedTables;
+          _filteredTables = sortedTables;
           _isLoadingTables = false;
         });
       }
@@ -224,6 +228,11 @@ class _CreateOrderPageState extends State<CreateOrderPage> {
   void _removeOverlay() {
     _overlayEntry?.remove();
     _overlayEntry = null;
+  }
+
+  /// Sort tables menggunakan TableSorter
+  List<QrCodeModel> _sortTables(List<QrCodeModel> tables) {
+    return TableSorter.sortTablesByFloor(tables, (table) => table.tableNumber);
   }
 
   /// Validate and apply voucher code

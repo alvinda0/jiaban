@@ -10,23 +10,111 @@ import '../../bloc/qr_code/qr_code_state.dart';
 import '../../widgets/app_drawer.dart';
 import '../../widgets/table_qr_dialog.dart';
 import '../../widgets/create_qr_dialog.dart';
+import 'utils/table_sorter.dart';
 
 // Type Labels dan Colors seperti di frontend website
 const Map<String, String> TYPE_LABELS = {
   'reguler': 'Reguler (Lantai 1)',
   'lantai2': 'Lantai 2',
-  'takeaway': 'Takeaway',
-  'vvip': 'VVIP',
+  'vvip': 'Club 21',
 };
 
 const Map<String, Color> TYPE_COLORS = {
   'reguler': Color(0xFF6366F1),
   'lantai2': Color(0xFFF59E0B),
-  'takeaway': Color(0xFF0EA5E9),
   'vvip': Color(0xFFA855F7),
 };
 
-const List<String> TYPE_ORDER = ['reguler', 'lantai2', 'takeaway', 'vvip'];
+const List<String> TYPE_ORDER = ['reguler', 'lantai2', 'vvip'];
+
+// Floor group untuk grouping meja berdasarkan area
+class FloorGroup {
+  final String groupName;
+  final List<dynamic> tables;
+
+  FloorGroup({required this.groupName, required this.tables});
+}
+
+// Helper untuk sort dan group tables berdasarkan tipe dan urutan sesuai lantai
+class _TableGrouper {
+  /// Sort tables sesuai struktur lantai yang diminta
+  static List<FloorGroup> groupTablesByFloor(
+    String type,
+    List<dynamic> tables,
+  ) {
+    final groups = <FloorGroup>[];
+
+    if (type == 'reguler') {
+      // Lantai 1: 1. Main Area (A1-A17), 2. Takeaway (TA1-TA5)
+      final mainArea = _filterAndSortTables(tables, ['A']);
+      final takeawayArea = _filterAndSortTables(tables, ['TA']);
+
+      if (mainArea.isNotEmpty) {
+        groups.add(FloorGroup(groupName: '1. Main Area', tables: mainArea));
+      }
+      if (takeawayArea.isNotEmpty) {
+        groups.add(
+          FloorGroup(groupName: '2. Takeaway Area', tables: takeawayArea),
+        );
+      }
+    } else if (type == 'lantai2') {
+      // Lantai 2: 1. VIP Area (VIP), 2. Premium Area (B)
+      final vipArea = _filterAndSortTables(tables, ['VIP']);
+      final premiumArea = _filterAndSortTables(tables, ['B']);
+
+      if (vipArea.isNotEmpty) {
+        groups.add(FloorGroup(groupName: '1. VIP Area', tables: vipArea));
+      }
+      if (premiumArea.isNotEmpty) {
+        groups.add(
+          FloorGroup(groupName: '2. Premium Area', tables: premiumArea),
+        );
+      }
+    } else if (type == 'vvip') {
+      // Club 21: 3 ruangan terpisah (Club21(1), Club21(2), Club21(3))
+      final club21_1 = _filterAndSortTables(tables, ['Club21(1)']);
+      final club21_2 = _filterAndSortTables(tables, ['Club21(2)']);
+      final club21_3 = _filterAndSortTables(tables, ['Club21(3)']);
+
+      if (club21_1.isNotEmpty) {
+        groups.add(
+          FloorGroup(groupName: '1. Club 21 Private Room', tables: club21_1),
+        );
+      }
+      if (club21_2.isNotEmpty) {
+        groups.add(
+          FloorGroup(groupName: '2. Club 21 VIP Lounge', tables: club21_2),
+        );
+      }
+      if (club21_3.isNotEmpty) {
+        groups.add(
+          FloorGroup(groupName: '3. Club 21 Executive Suite', tables: club21_3),
+        );
+      }
+    }
+
+    return groups;
+  }
+
+  /// Filter tables berdasarkan prefix dan sort sesuai urutan yang diminta
+  static List<dynamic> _filterAndSortTables(
+    List<dynamic> tables,
+    List<String> prefixes,
+  ) {
+    final filtered = tables.where((table) {
+      final tableNum = (table.tableNumber as String).toUpperCase();
+      return prefixes.any(
+        (prefix) => tableNum.startsWith(prefix.toUpperCase()),
+      );
+    }).toList();
+
+    // Sort menggunakan TableSorter
+    return TableSorter.sortTablesByFloor(
+      filtered,
+      (table) => (table as dynamic).tableNumber as String,
+    );
+  }
+}
 
 class TablesPage extends StatelessWidget {
   const TablesPage({super.key});
@@ -209,7 +297,7 @@ class _TablesViewState extends State<TablesView> {
                   }
 
                   if (state is QrCodeLoaded) {
-                    // Group tables by type (reguler, lantai2, takeaway, vvip)
+                    // Group tables by type (reguler, lantai2, vvip)
                     final Map<String, List<dynamic>> groupedByType = {};
 
                     for (var qrCode in state.qrcodes) {
@@ -219,10 +307,11 @@ class _TablesViewState extends State<TablesView> {
                       // Tentukan type berdasarkan prefix atau serviceType
                       if (tableNumber.startsWith('TA') ||
                           qrCode.serviceType == 'take_away') {
-                        type = 'takeaway';
+                        type = 'reguler'; // TA termasuk Lantai 1
                       } else if (tableNumber.startsWith('B')) {
                         type = 'lantai2';
-                      } else if (tableNumber.startsWith('V')) {
+                      } else if (tableNumber.startsWith('V') ||
+                          tableNumber.startsWith('Club')) {
                         type = 'vvip';
                       }
                       // A atau nomor biasa = reguler
@@ -292,25 +381,14 @@ class _TablesViewState extends State<TablesView> {
     );
   }
 
-  // Build section untuk setiap type (reguler, lantai2, takeaway, vvip)
+  // Build section untuk setiap type (reguler, lantai2, vvip)
   Widget _buildTypeSection(
     BuildContext context,
     String type,
     List<dynamic> tables,
   ) {
-    // Responsive column count based on screen width
-    final screenWidth = MediaQuery.of(context).size.width;
-    int crossAxisCount;
-
-    if (screenWidth > 1200) {
-      crossAxisCount = 8; // Desktop large
-    } else if (screenWidth > 900) {
-      crossAxisCount = 6; // Desktop/Tablet landscape
-    } else if (screenWidth > 600) {
-      crossAxisCount = 4; // Tablet portrait
-    } else {
-      crossAxisCount = 3; // Mobile
-    }
+    // Get floor groups dari API data menggunakan _TableGrouper
+    final floorGroups = _TableGrouper.groupTablesByFloor(type, tables);
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 24.0),
@@ -336,24 +414,77 @@ class _TablesViewState extends State<TablesView> {
             ],
           ),
           const SizedBox(height: 14),
-          // Tables Grid
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: crossAxisCount,
-              crossAxisSpacing: 8,
-              mainAxisSpacing: 8,
-              childAspectRatio: 1,
-            ),
-            itemCount: tables.length,
-            itemBuilder: (context, index) {
-              final qrCode = tables[index];
-              return _buildTableCard(context, qrCode, type);
-            },
-          ),
+          // Build floor groups
+          if (floorGroups.isNotEmpty)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: floorGroups.map((floorGroup) {
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 20.0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Floor Group Label
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8.0),
+                        child: Text(
+                          floorGroup.groupName,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                            color: Color(0xFF757575),
+                          ),
+                        ),
+                      ),
+                      // Tables Grid untuk floor group ini
+                      _buildTablesGrid(context, type, floorGroup.tables),
+                    ],
+                  ),
+                );
+              }).toList(),
+            )
+          else
+            // Fallback jika tidak ada floor group
+            _buildTablesGrid(context, type, tables),
         ],
       ),
+    );
+  }
+
+  // Build grid untuk tables (dengan responsive column count)
+  Widget _buildTablesGrid(
+    BuildContext context,
+    String type,
+    List<dynamic> tables,
+  ) {
+    // Responsive column count based on screen width
+    final screenWidth = MediaQuery.of(context).size.width;
+    int crossAxisCount;
+
+    if (screenWidth > 1200) {
+      crossAxisCount = 8; // Desktop large
+    } else if (screenWidth > 900) {
+      crossAxisCount = 6; // Desktop/Tablet landscape
+    } else if (screenWidth > 600) {
+      crossAxisCount = 4; // Tablet portrait
+    } else {
+      crossAxisCount = 3; // Mobile
+    }
+
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: crossAxisCount,
+        crossAxisSpacing: 8,
+        mainAxisSpacing: 8,
+        childAspectRatio: 1,
+      ),
+      itemCount: tables.length,
+      itemBuilder: (context, index) {
+        final qrCode = tables[index];
+        return _buildTableCard(context, qrCode, type);
+      },
     );
   }
 
