@@ -14,8 +14,10 @@ class SalesReportDialog extends StatefulWidget {
   State<SalesReportDialog> createState() => _SalesReportDialogState();
 }
 
-class _SalesReportDialogState extends State<SalesReportDialog> {
+class _SalesReportDialogState extends State<SalesReportDialog>
+    with TickerProviderStateMixin {
   final _salesRepository = SalesRepository();
+  late TabController _tabController;
 
   DateTime _dateFrom = DateTime.now();
   DateTime _dateTo = DateTime.now();
@@ -33,6 +35,18 @@ class _SalesReportDialogState extends State<SalesReportDialog> {
   );
 
   @override
+  void initState() {
+    super.initState();
+    _tabController = TabController(length: 2, vsync: this);
+  }
+
+  @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
@@ -43,10 +57,508 @@ class _SalesReportDialogState extends State<SalesReportDialog> {
           mainAxisSize: MainAxisSize.min,
           children: [
             _buildHeader(),
+            if (_reportData != null) _buildTabBar(),
             Expanded(
               child: _reportData == null
                   ? _buildFilterSection()
-                  : _buildReportSection(),
+                  : _buildTabContent(),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCashierReportSection() {
+    if (_reportData == null) return const SizedBox.shrink();
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildPeriodInfo(),
+          const SizedBox(height: 16),
+          _buildCashierSummaryCard(),
+          const SizedBox(height: 16),
+          if (_reportData!.discounts.isNotEmpty)
+            Column(
+              children: [_buildDiscountsCard(), const SizedBox(height: 16)],
+            ),
+          _buildPaymentMethodsCard(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCashierSummaryCard() {
+    final summary = _reportData!.summary;
+
+    return Card(
+      elevation: 4,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: Container(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: [Colors.blue[50]!, Colors.blue[100]!],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(16),
+        ),
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Colors.blue[700],
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(
+                    Icons.point_of_sale,
+                    color: Colors.white,
+                    size: 24,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                const Text(
+                  'Ringkasan Kasir',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.black87,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 20),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.blue.withOpacity(0.1),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: Column(
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.shopping_cart,
+                            color: Colors.blue[700],
+                            size: 20,
+                          ),
+                          const SizedBox(width: 8),
+                          const Text(
+                            'Total Transaksi',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                      Text(
+                        '${summary.totalOrders}',
+                        style: TextStyle(
+                          fontSize: 24,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.blue[700],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 24),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.attach_money,
+                            color: Colors.blue[700],
+                            size: 20,
+                          ),
+                          const SizedBox(width: 8),
+                          const Text(
+                            'Total Penerimaan',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                      Text(
+                        _currencyFormat.format(summary.totalGrandTotal),
+                        style: TextStyle(
+                          fontSize: 24,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.blue[700],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            _buildCashierDetailRow(
+              'Subtotal',
+              _currencyFormat.format(summary.totalSubtotal),
+              Icons.receipt_long,
+            ),
+            if (summary.totalDiscount > 0)
+              _buildCashierDetailRow(
+                'Diskon',
+                _currencyFormat.format(summary.totalDiscount),
+                Icons.discount,
+                isNegative: true,
+              ),
+            _buildCashierDetailRow(
+              'Service Charge',
+              _currencyFormat.format(summary.totalServiceCharge),
+              Icons.room_service,
+            ),
+            _buildCashierDetailRow(
+              'Pajak (PB1)',
+              _currencyFormat.format(summary.totalTax),
+              Icons.receipt,
+            ),
+            if (summary.totalRounding != 0)
+              _buildCashierDetailRow(
+                'Pembulatan',
+                _currencyFormat.format(summary.totalRounding),
+                Icons.money_off,
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCashierDetailRow(
+    String label,
+    String value,
+    IconData icon, {
+    bool isNegative = false,
+    Color? color,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        children: [
+          Icon(icon, size: 16, color: color ?? Colors.grey[600]),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(fontSize: 13, color: color ?? Colors.grey[700]),
+            ),
+          ),
+          Text(
+            isNegative ? '-$value' : value,
+            style: TextStyle(
+              fontWeight: FontWeight.w600,
+              fontSize: 13,
+              color: color ?? (isNegative ? Colors.red[700] : Colors.black87),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDiscountsCard() {
+    final discounts = _reportData!.discounts;
+
+    if (discounts.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    return Card(
+      elevation: 3,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: Colors.red[100],
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(Icons.discount, color: Colors.red[700], size: 20),
+                ),
+                const SizedBox(width: 12),
+                const Text(
+                  'Diskon',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                ),
+                const Spacer(),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.red[50],
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    '${discounts.length} items',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.red[700],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            ...discounts.map((discount) => _buildDiscountItem(discount)),
+            const Divider(height: 24),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Total Diskon',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                  ),
+                  Text(
+                    _currencyFormat.format(
+                      discounts.fold(0, (sum, d) => sum + d.totalAmount),
+                    ),
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 17,
+                      color: Colors.red[700],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDiscountItem(SalesDiscountItem discount) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [Colors.red[50]!, Colors.red[100]!.withValues(alpha: 0.3)],
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+        ),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.red[200]!),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  discount.discountName,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 14,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '${discount.usageCount}x digunakan',
+                  style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+                ),
+              ],
+            ),
+          ),
+          Text(
+            _currencyFormat.format(discount.totalAmount),
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              color: Colors.red[700],
+              fontSize: 15,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTabBar() {
+    return Container(
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: Colors.grey[300]!, width: 1)),
+      ),
+      child: TabBar(
+        controller: _tabController,
+        indicatorColor: Colors.blue[700],
+        indicatorWeight: 3,
+        labelColor: Colors.blue[700],
+        unselectedLabelColor: Colors.grey[600],
+        labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+        tabs: const [
+          Tab(text: 'Sales Report'),
+          Tab(text: 'Report Kasir'),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTabContent() {
+    return TabBarView(
+      controller: _tabController,
+      children: [_buildSalesReportSection(), _buildCashierReportSection()],
+    );
+  }
+
+  Widget _buildSalesReportSection() {
+    if (_reportData == null) return const SizedBox.shrink();
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildPeriodInfo(),
+          const SizedBox(height: 16),
+          _buildProductsSimpleCard(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildProductsSimpleCard() {
+    final products = _reportData!.products;
+
+    if (products.isEmpty) {
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Center(
+            child: Text(
+              'Tidak ada data penjualan',
+              style: TextStyle(fontSize: 14, color: Colors.grey[600]),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Card(
+      elevation: 3,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: Colors.orange[100],
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(
+                    Icons.restaurant_menu,
+                    color: Colors.orange[700],
+                    size: 20,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                const Text(
+                  'Produk Terjual',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                ),
+                const Spacer(),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.orange[50],
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    '${products.length} items',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.orange[700],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            DataTable(
+              columns: const [
+                DataColumn(
+                  label: Text(
+                    'Produk',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+                DataColumn(
+                  label: Text(
+                    'Qty',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  numeric: true,
+                ),
+              ],
+              rows: products
+                  .map(
+                    (product) => DataRow(
+                      cells: [
+                        DataCell(
+                          Text(
+                            product.productName,
+                            style: const TextStyle(fontSize: 13),
+                          ),
+                        ),
+                        DataCell(
+                          Text(
+                            '${product.totalQty}',
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                  .toList(),
             ),
           ],
         ),
@@ -153,6 +665,7 @@ class _SalesReportDialogState extends State<SalesReportDialog> {
                     setState(() {
                       _reportData = null;
                       _errorMessage = null;
+                      _tabController.index = 0;
                     });
                   },
                   tooltip: 'Back',
@@ -573,30 +1086,6 @@ class _SalesReportDialogState extends State<SalesReportDialog> {
     }
   }
 
-  Widget _buildReportSection() {
-    if (_reportData == null) return const SizedBox.shrink();
-
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _buildPeriodInfo(),
-          const SizedBox(height: 16),
-          _buildSummaryCard(),
-          const SizedBox(height: 16),
-          _buildProductsCard(),
-          const SizedBox(height: 16),
-          _buildDiscountsCard(),
-          const SizedBox(height: 16),
-          _buildTaxesCard(),
-          const SizedBox(height: 16),
-          _buildPaymentMethodsCard(),
-        ],
-      ),
-    );
-  }
-
   Widget _buildPeriodInfo() {
     return Card(
       child: Padding(
@@ -616,575 +1105,6 @@ class _SalesReportDialogState extends State<SalesReportDialog> {
             Text(
               '${_reportData!.period.timeFrom.substring(0, 5)} - ${_reportData!.period.timeTo.substring(0, 5)}',
               style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSummaryCard() {
-    final summary = _reportData!.summary;
-
-    return Card(
-      elevation: 4,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [Colors.green[50]!, Colors.green[100]!],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          borderRadius: BorderRadius.circular(16),
-        ),
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: Colors.green[700],
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Icon(
-                    Icons.summarize,
-                    color: Colors.white,
-                    size: 24,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                const Text(
-                  'Ringkasan',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.black87,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 20),
-
-            // Highlighted grand total
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.green.withOpacity(0.1),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-              ),
-              child: Column(
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.shopping_cart,
-                            color: Colors.green[700],
-                            size: 20,
-                          ),
-                          const SizedBox(width: 8),
-                          const Text(
-                            'Total Order',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ],
-                      ),
-                      Text(
-                        '${summary.totalOrders}',
-                        style: TextStyle(
-                          fontSize: 24,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.green[700],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const Divider(height: 24),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.attach_money,
-                            color: Colors.green[700],
-                            size: 20,
-                          ),
-                          const SizedBox(width: 8),
-                          const Text(
-                            'Grand Total',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ],
-                      ),
-                      Text(
-                        _currencyFormat.format(summary.totalGrandTotal),
-                        style: TextStyle(
-                          fontSize: 24,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.green[700],
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (summary.totalComplimentaryAmount > 0) ...[
-                    const Divider(height: 24),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(
-                              Icons.card_giftcard,
-                              color: Colors.orange[700],
-                              size: 20,
-                            ),
-                            const SizedBox(width: 8),
-                            const Text(
-                              'Complimentary',
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ],
-                        ),
-                        Text(
-                          '- ${_currencyFormat.format(summary.totalComplimentaryAmount)}',
-                          style: TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.orange[700],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const Divider(height: 24),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(
-                              Icons.check_circle,
-                              color: Colors.blue[700],
-                              size: 20,
-                            ),
-                            const SizedBox(width: 8),
-                            const Text(
-                              'Total Setelah Complimentary',
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ],
-                        ),
-                        Text(
-                          _currencyFormat.format(
-                            summary.totalGrandTotalAfterComplimentary,
-                          ),
-                          style: TextStyle(
-                            fontSize: 24,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.blue[700],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 16),
-
-            // Details
-            _buildSummaryDetailRow(
-              'Subtotal',
-              _currencyFormat.format(summary.totalSubtotal),
-              Icons.receipt_long,
-            ),
-            if (summary.totalDiscount > 0)
-              _buildSummaryDetailRow(
-                'Diskon',
-                _currencyFormat.format(summary.totalDiscount),
-                Icons.discount,
-                isNegative: true,
-              ),
-            _buildSummaryDetailRow(
-              'Service Charge',
-              _currencyFormat.format(summary.totalServiceCharge),
-              Icons.room_service,
-            ),
-            _buildSummaryDetailRow(
-              'PB1 (Pajak)',
-              _currencyFormat.format(summary.totalTax),
-              Icons.receipt,
-            ),
-            if (summary.totalRounding != 0)
-              _buildSummaryDetailRow(
-                'Pembulatan',
-                _currencyFormat.format(summary.totalRounding),
-                Icons.money_off,
-              ),
-
-            const Divider(height: 24, thickness: 2),
-
-            _buildSummaryDetailRow(
-              'Rata-rata per Order',
-              _currencyFormat.format(summary.avgOrderValue),
-              Icons.trending_up,
-              color: Colors.blue[700],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSummaryDetailRow(
-    String label,
-    String value,
-    IconData icon, {
-    bool isNegative = false,
-    Color? color,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        children: [
-          Icon(icon, size: 16, color: color ?? Colors.grey[600]),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              label,
-              style: TextStyle(fontSize: 13, color: color ?? Colors.grey[700]),
-            ),
-          ),
-          Text(
-            isNegative ? '-$value' : value,
-            style: TextStyle(
-              fontWeight: FontWeight.w600,
-              fontSize: 13,
-              color: color ?? (isNegative ? Colors.red[700] : Colors.black87),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSummaryRow(
-    String label,
-    String value, {
-    bool isBold = false,
-    bool isNegative = false,
-    Color? color,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(
-            label,
-            style: TextStyle(
-              fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
-              color: color,
-            ),
-          ),
-          Text(
-            isNegative ? '-$value' : value,
-            style: TextStyle(
-              fontWeight: isBold ? FontWeight.bold : FontWeight.w600,
-              color: color ?? (isNegative ? Colors.red[700] : Colors.black87),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildProductsCard() {
-    final products = _reportData!.products;
-
-    if (products.isEmpty) {
-      return const SizedBox.shrink();
-    }
-
-    return Card(
-      elevation: 3,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: Colors.orange[100],
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(
-                    Icons.restaurant_menu,
-                    color: Colors.orange[700],
-                    size: 20,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                const Text(
-                  'Produk Terjual',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-                ),
-                const Spacer(),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.orange[50],
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    '${products.length} items',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.orange[700],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            ...products.map((product) => _buildProductItem(product)),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildProductItem(SalesProductItem product) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [Colors.orange[50]!, Colors.orange[100]!.withOpacity(0.3)],
-          begin: Alignment.centerLeft,
-          end: Alignment.centerRight,
-        ),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.orange[200]!),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  product.productName,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 15,
-                  ),
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: Colors.orange[700],
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  '${product.totalQty}x',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
-                    fontSize: 14,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                '@ ${_currencyFormat.format(product.unitPrice)}',
-                style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-              ),
-              Text(
-                _currencyFormat.format(product.subtotal),
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 15,
-                  color: Colors.black87,
-                ),
-              ),
-            ],
-          ),
-          if (product.itemDiscount > 0) ...[
-            const SizedBox(height: 4),
-            Row(
-              children: [
-                Icon(Icons.discount, size: 12, color: Colors.red[600]),
-                const SizedBox(width: 4),
-                Text(
-                  'Diskon: ${_currencyFormat.format(product.itemDiscount)}',
-                  style: TextStyle(fontSize: 11, color: Colors.red[600]),
-                ),
-              ],
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildDiscountsCard() {
-    final discounts = _reportData!.discounts;
-
-    if (discounts.isEmpty) {
-      return const SizedBox.shrink();
-    }
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.discount, color: Colors.red[700]),
-                const SizedBox(width: 8),
-                const Text(
-                  'Diskon',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                ),
-              ],
-            ),
-            const Divider(height: 24),
-            ...discounts.map((discount) => _buildDiscountItem(discount)),
-            const Divider(height: 16),
-            _buildSummaryRow(
-              'Total Diskon',
-              _currencyFormat.format(
-                discounts.fold(0, (sum, d) => sum + d.totalAmount),
-              ),
-              isBold: true,
-              isNegative: true,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildDiscountItem(SalesDiscountItem discount) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.red[50],
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Colors.red[200]!),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  discount.discountName,
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
-                Text(
-                  '${discount.usageCount}x digunakan',
-                  style: TextStyle(fontSize: 11, color: Colors.grey[600]),
-                ),
-              ],
-            ),
-          ),
-          Text(
-            _currencyFormat.format(discount.totalAmount),
-            style: TextStyle(
-              fontWeight: FontWeight.bold,
-              color: Colors.red[700],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildTaxesCard() {
-    final summary = _reportData!.summary;
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.receipt_long, color: Colors.purple[700]),
-                const SizedBox(width: 8),
-                const Text(
-                  'Pajak & Charge',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                ),
-              ],
-            ),
-            const Divider(height: 24),
-            _buildSummaryRow(
-              'Service Charge',
-              _currencyFormat.format(summary.totalServiceCharge),
-            ),
-            _buildSummaryRow(
-              'PB1 (Pajak)',
-              _currencyFormat.format(summary.totalTax),
-            ),
-            const Divider(height: 16),
-            _buildSummaryRow(
-              'Total PB1 + SC',
-              _currencyFormat.format(
-                summary.totalServiceCharge + summary.totalTax,
-              ),
-              isBold: true,
-              color: Colors.purple[700],
             ),
           ],
         ),
@@ -1480,7 +1400,6 @@ class _SalesReportDialogState extends State<SalesReportDialog> {
       reportText.writeln('METODE PEMBAYARAN');
       reportText.writeln('======================================');
 
-      double totalPaymentAmount = 0;
       double complimentaryAmount = 0;
 
       for (final pm in _reportData!.paymentMethods) {
@@ -1494,8 +1413,6 @@ class _SalesReportDialogState extends State<SalesReportDialog> {
 
         if (method.toLowerCase() == 'complimentary') {
           complimentaryAmount += pm.totalAmount;
-        } else {
-          totalPaymentAmount += pm.totalAmount;
         }
       }
 
