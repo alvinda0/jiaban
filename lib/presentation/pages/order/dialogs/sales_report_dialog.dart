@@ -72,22 +72,59 @@ class _SalesReportDialogState extends State<SalesReportDialog>
   Widget _buildCashierReportSection() {
     if (_reportData == null) return const SizedBox.shrink();
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _buildPeriodInfo(),
-          const SizedBox(height: 16),
-          _buildCashierSummaryCard(),
-          const SizedBox(height: 16),
-          if (_reportData!.discounts.isNotEmpty)
-            Column(
-              children: [_buildDiscountsCard(), const SizedBox(height: 16)],
+    return Column(
+      children: [
+        Expanded(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildPeriodInfo(),
+                const SizedBox(height: 16),
+                _buildCashierSummaryCard(),
+                const SizedBox(height: 16),
+                if (_reportData!.discounts.isNotEmpty)
+                  Column(
+                    children: [
+                      _buildDiscountsCard(),
+                      const SizedBox(height: 16),
+                    ],
+                  ),
+                _buildPaymentMethodsCard(),
+              ],
             ),
-          _buildPaymentMethodsCard(),
-        ],
-      ),
+          ),
+        ),
+        // Print button di bawah tab Report Kasir
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              Container(
+                decoration: BoxDecoration(
+                  color: Colors.amber[400],
+                  borderRadius: BorderRadius.circular(10),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.amber.withValues(alpha: 0.3),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: IconButton(
+                  icon: const Icon(Icons.print, color: Colors.white, size: 22),
+                  onPressed: _printCashierReport,
+                  tooltip: 'Print Report Kasir',
+                  splashRadius: 24,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
@@ -441,16 +478,50 @@ class _SalesReportDialogState extends State<SalesReportDialog>
   Widget _buildSalesReportSection() {
     if (_reportData == null) return const SizedBox.shrink();
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _buildPeriodInfo(),
-          const SizedBox(height: 16),
-          _buildProductsSimpleCard(),
-        ],
-      ),
+    return Column(
+      children: [
+        Expanded(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildPeriodInfo(),
+                const SizedBox(height: 16),
+                _buildProductsSimpleCard(),
+              ],
+            ),
+          ),
+        ),
+        // Print button di bawah tab Sales Report
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              Container(
+                decoration: BoxDecoration(
+                  color: Colors.amber[400],
+                  borderRadius: BorderRadius.circular(10),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.amber.withValues(alpha: 0.3),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: IconButton(
+                  icon: const Icon(Icons.print, color: Colors.white, size: 22),
+                  onPressed: _printSalesReport,
+                  tooltip: 'Print Sales Report',
+                  splashRadius: 24,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
@@ -621,37 +692,6 @@ class _SalesReportDialogState extends State<SalesReportDialog>
               ],
             ),
           ),
-          if (_reportData != null) ...[
-            Tooltip(
-              message: 'Print Laporan',
-              child: Container(
-                decoration: BoxDecoration(
-                  color: Colors.amber[400],
-                  borderRadius: BorderRadius.circular(10),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.amber.withValues(alpha: 0.3),
-                      blurRadius: 6,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
-                ),
-                child: IconButton(
-                  icon: const Icon(Icons.print, color: Colors.white, size: 22),
-                  onPressed: () {
-                    if (_tabController.index == 0) {
-                      _printSalesReport();
-                    } else {
-                      _printCashierReport();
-                    }
-                  },
-                  tooltip: 'Print',
-                  splashRadius: 24,
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-          ],
           if (_reportData != null)
             Tooltip(
               message: 'Kembali ke Filter',
@@ -1510,7 +1550,7 @@ class _SalesReportDialogState extends State<SalesReportDialog>
       debugPrint('📤 Sending $reportType to printer: ${cashierPrinter.name}');
 
       // Convert to ESC/POS format
-      final bytes = _textToPrinterBytes(reportText);
+      final bytes = _textToPrinterBytes(reportText, reportType);
 
       // Send to printer via socket
       final socket = await Socket.connect(
@@ -1547,7 +1587,7 @@ class _SalesReportDialogState extends State<SalesReportDialog>
   }
 
   /// Convert text ke bytes untuk thermal printer (ESC/POS commands)
-  List<int> _textToPrinterBytes(String text) {
+  List<int> _textToPrinterBytes(String text, String reportType) {
     const esc = 0x1B;
     const gs = 0x1D;
     final List<int> bytes = [];
@@ -1572,8 +1612,10 @@ class _SalesReportDialogState extends State<SalesReportDialog>
     // Cut paper
     bytes.addAll([gs, 0x56, 0x00]); // GS V 0 - Full cut
 
+    // Dynamic label berdasarkan report type
+    final label = reportType.toUpperCase().replaceAll(' ', '_');
     debugPrint(
-      '🔡 [SALES REPORT BYTES] Text: ${text.length} chars → ${bytes.length} bytes',
+      '🔡 [$label BYTES] Text: ${text.length} chars → ${bytes.length} bytes',
     );
 
     return bytes;
