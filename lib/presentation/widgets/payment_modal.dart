@@ -82,7 +82,7 @@ Future<void> showPaymentModal(
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
+        constraints: const BoxConstraints(maxWidth: 900),
         child: PaymentModal(
           orderDetail: orderDetail,
           onPay: onPay,
@@ -464,23 +464,37 @@ class _PaymentModalState extends State<PaymentModal> {
         children: [
           _buildHeader(context),
           const SizedBox(height: 16),
-          _buildBillBox(),
-          const SizedBox(height: 14),
-          _buildPaymentMethod(),
-          const SizedBox(height: 14),
-          _buildPromoSection(),
-          if (_discount > 0 || _voucherName != null) const SizedBox(height: 14),
-          if (_isCash) ...[
-            _buildReceivedInput(),
-            const SizedBox(height: 12),
-            _buildChangeBox(),
-            const SizedBox(height: 14),
-            _buildQuickAmounts(),
-            const SizedBox(height: 14),
-          ] else if (_method != null) ...[
-            _buildNonCashInfo(),
-            const SizedBox(height: 14),
-          ],
+          // Main content in ROW: left side (invoice) | right side (payment)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // LEFT SIDE: Bill only
+              Expanded(child: _buildBillBox()),
+              const SizedBox(width: 20),
+              // RIGHT SIDE: Payment method, Promo, Payment input & Buttons
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildPaymentMethod(),
+                    const SizedBox(height: 14),
+                    _buildPromoSection(),
+                    const SizedBox(height: 14),
+                    if (_isCash) ...[
+                      _buildReceivedInput(),
+                      const SizedBox(height: 12),
+                      _buildChangeBox(),
+                      const SizedBox(height: 14),
+                      _buildQuickAmounts(),
+                    ] else if (_method != null) ...[
+                      _buildNonCashInfo(),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 20),
           const Divider(height: 1),
           const SizedBox(height: 14),
           _buildActions(context, canPay),
@@ -554,6 +568,84 @@ class _PaymentModalState extends State<PaymentModal> {
               '- ${formatRp(_total)}',
               valueColor: _red,
             ),
+          // Show applied promo/discount as a ROW inside bill box
+          if (_appliedPromoCode != null) ...[
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              child: Divider(height: 1, thickness: 1, color: Color(0xFFFBBF24)),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.check,
+                          size: 14,
+                          color: _isAutoAppliedPromo
+                              ? const Color(0xFF92400E)
+                              : _greenDark,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          _isAutoAppliedPromo
+                              ? 'Diskon kode booking'
+                              : 'Promo diterapkan',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: _isAutoAppliedPromo
+                                ? const Color(0xFF92400E)
+                                : _greenDark,
+                          ),
+                        ),
+                        if (_appliedPromoName != null) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: _isAutoAppliedPromo
+                                  ? const Color(0xFF92400E)
+                                  : _greenDark,
+                              borderRadius: BorderRadius.circular(3),
+                            ),
+                            child: Text(
+                              'Voucher $_appliedPromoName',
+                              style: const TextStyle(
+                                fontSize: 8,
+                                color: Colors.white,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Text(
+                    formatRp(
+                      _appliedPromoDiscount > 0
+                          ? _appliedPromoDiscount
+                          : (_discount),
+                    ),
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: _red,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 8),
             child: Divider(height: 1, thickness: 1, color: Color(0xFFFBBF24)),
@@ -890,60 +982,72 @@ class _PaymentModalState extends State<PaymentModal> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    Icon(
-                      Icons.check,
-                      size: 14,
-                      color: _isAutoAppliedPromo
-                          ? const Color(0xFF92400E)
-                          : _greenDark,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      _isAutoAppliedPromo
-                          ? 'Diskon kode booking'
-                          : 'Promo berhasil diterapkan',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: _isAutoAppliedPromo
-                            ? const Color(0xFF92400E)
-                            : _greenDark,
-                      ),
-                    ),
-                    if (_appliedPromoName != null) ...[
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: _isAutoAppliedPromo
-                              ? const Color(0xFF92400E)
-                              : _greenDark,
-                          borderRadius: BorderRadius.circular(3),
-                        ),
-                        child: Text(
-                          'Voucher $_appliedPromoName',
-                          style: const TextStyle(
-                            fontSize: 8,
-                            color: Colors.white,
-                            fontWeight: FontWeight.w700,
+                    Expanded(
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.check,
+                            size: 14,
+                            color: _isAutoAppliedPromo
+                                ? const Color(0xFF92400E)
+                                : _greenDark,
                           ),
-                        ),
+                          const SizedBox(width: 4),
+                          Text(
+                            _isAutoAppliedPromo
+                                ? 'Diskon kode booking'
+                                : 'Promo berhasil diterapkan',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: _isAutoAppliedPromo
+                                  ? const Color(0xFF92400E)
+                                  : _greenDark,
+                            ),
+                          ),
+                          if (_appliedPromoName != null) ...[
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: _isAutoAppliedPromo
+                                    ? const Color(0xFF92400E)
+                                    : _greenDark,
+                                borderRadius: BorderRadius.circular(3),
+                              ),
+                              child: Text(
+                                'Voucher $_appliedPromoName',
+                                style: const TextStyle(
+                                  fontSize: 8,
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
-                    ],
+                    ),
+                    const SizedBox(width: 12),
+                    Text(
+                      formatRp(
+                        _appliedPromoDiscount > 0
+                            ? _appliedPromoDiscount
+                            : (_discount),
+                      ),
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: _red,
+                      ),
+                    ),
                   ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Potongan: ${formatRp(_appliedPromoDiscount > 0 ? _appliedPromoDiscount : (_discount))}',
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: _red,
-                  ),
                 ),
                 if (!_isAutoAppliedPromo) ...[
                   const SizedBox(height: 8),
