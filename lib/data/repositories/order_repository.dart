@@ -64,12 +64,13 @@ class OrderRepository {
     try {
       final storeId = await _getStoreId();
 
-      final data = <String, dynamic>{'status': newStatus};
-
-      // Add notes if provided
-      if (notes != null && notes.isNotEmpty) {
-        data['notes'] = notes;
-      }
+      // Backend expects nested 'order' object based on error "order is not defined"
+      final data = <String, dynamic>{
+        'order': {
+          'status': newStatus,
+          if (notes != null && notes.isNotEmpty) 'notes': notes,
+        },
+      };
 
       debugPrint('📤 PUT /stores/$storeId/orders/$orderId');
       debugPrint('📦 Request body: $data');
@@ -92,6 +93,39 @@ class OrderRepository {
       debugPrint('❌ ${e.response?.statusCode} /stores/.../orders/$orderId');
       final errorMessage =
           e.response?.data?['message'] ?? 'Failed to update order status';
+      throw Exception(errorMessage);
+    }
+  }
+
+  /// Accept order - change status to "processing"
+  Future<Map<String, dynamic>> acceptOrder(String orderId) async {
+    try {
+      final storeId = await _getStoreId();
+
+      debugPrint('📤 POST /stores/$storeId/orders/$orderId/accept');
+
+      final response = await _dioClient.dio.post(
+        '/stores/$storeId/orders/$orderId/accept',
+      );
+
+      debugPrint(
+        '✅ ${response.statusCode} /stores/$storeId/orders/$orderId/accept',
+      );
+      debugPrint('📦 Response: ${response.data}');
+
+      if (response.statusCode == 200) {
+        return response.data;
+      }
+
+      final errorMessage =
+          response.data?['message'] ?? 'Failed to accept order';
+      throw Exception(errorMessage);
+    } on DioException catch (e) {
+      debugPrint(
+        '❌ ${e.response?.statusCode} /stores/.../orders/$orderId/accept',
+      );
+      final errorMessage =
+          e.response?.data?['message'] ?? 'Failed to accept order';
       throw Exception(errorMessage);
     }
   }
@@ -636,6 +670,9 @@ class OrderRepository {
                     []
               : [],
           'amount': split['total'],
+          'applied_stage':
+              split['applied_stage'] ??
+              'bill', // Pass through or default to 'bill'
         };
       }).toList();
 

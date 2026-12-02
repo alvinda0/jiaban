@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/network/dio_client.dart';
 import '../../../data/repositories/qr_code_repository.dart';
+import '../../../data/repositories/order_repository.dart';
 import '../../bloc/qr_code/qr_code_bloc.dart';
 import '../../bloc/qr_code/qr_code_event.dart';
 import '../../bloc/qr_code/qr_code_state.dart';
@@ -49,6 +50,47 @@ class TablesView extends StatefulWidget {
 }
 
 class _TablesViewState extends State<TablesView> {
+  late OrderRepository _orderRepository;
+  final Map<String, bool> _tableHasActiveOrder =
+      {}; // Cache untuk tracking table dengan order active
+
+  @override
+  void initState() {
+    super.initState();
+    _orderRepository = OrderRepository(DioClient());
+    _loadTableOrderStatus();
+  }
+
+  /// Load status order untuk semua meja (pending/processing)
+  Future<void> _loadTableOrderStatus() async {
+    try {
+      final orderResponse = await _orderRepository.getOrders();
+      final activeStatuses = ['pending', 'processing'];
+
+      // Cache tables yang punya active orders
+      _tableHasActiveOrder.clear();
+      for (var order in orderResponse.data) {
+        final tableNumber = order.tableNumber;
+        final status = order.status.toLowerCase();
+
+        if (tableNumber.isNotEmpty && activeStatuses.contains(status)) {
+          _tableHasActiveOrder[tableNumber] = true;
+          debugPrint('📊 Table $tableNumber has $status order');
+        }
+      }
+
+      if (mounted) {
+        setState(() {}); // Refresh UI dengan data baru
+      }
+
+      debugPrint(
+        '📊 Loaded active orders for ${_tableHasActiveOrder.length} tables',
+      );
+    } catch (e) {
+      debugPrint('❌ Error loading table order status: $e');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return BlocListener<QrCodeBloc, QrCodeState>(
@@ -61,6 +103,8 @@ class _TablesViewState extends State<TablesView> {
             ),
           );
         }
+        // Refresh table order status ketika state berubah
+        _loadTableOrderStatus();
       },
       child: Scaffold(
         appBar: AppBar(
@@ -324,31 +368,14 @@ class _TablesViewState extends State<TablesView> {
     double iconSize = screenWidth > 600 ? 14 : 12;
     double buttonHeight = screenWidth > 600 ? 28 : 24;
 
-    // Warna card berdasarkan type
-    Color cardColor;
-    Color borderColor;
+    // Check if table has active order (pending/processing)
+    final hasActiveOrder = _tableHasActiveOrder[qrCode.tableNumber] ?? false;
 
-    switch (type) {
-      case 'reguler':
-        cardColor = const Color(0xFF6366F1); // Indigo
-        borderColor = const Color(0xFF6366F1);
-        break;
-      case 'lantai2':
-        cardColor = const Color(0xFFF59E0B); // Amber
-        borderColor = const Color(0xFFF59E0B);
-        break;
-      case 'takeaway':
-        cardColor = const Color(0xFF0EA5E9); // Sky blue
-        borderColor = const Color(0xFF0EA5E9);
-        break;
-      case 'vvip':
-        cardColor = const Color(0xFFA855F7); // Purple
-        borderColor = const Color(0xFFA855F7);
-        break;
-      default:
-        cardColor = const Color(0xFFF5F5F5);
-        borderColor = Colors.black;
-    }
+    // Warna card - Merah jika ada order active, Indigo jika kosong
+    final Color cardColor = hasActiveOrder
+        ? const Color(0xFFEF4444) // Merah untuk table yang sedang diisi
+        : const Color(0xFF6366F1); // Indigo untuk table kosong
+    final Color borderColor = cardColor;
 
     return InkWell(
       onTap: () {

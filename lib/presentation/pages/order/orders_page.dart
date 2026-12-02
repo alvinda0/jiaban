@@ -1207,14 +1207,10 @@ class _OrdersPageState extends State<OrdersPage> {
 
       debugPrint('📋 [PROSES] Processing order: $orderId');
 
-      // Update order status to "processing"
-      debugPrint('📋 [PROSES] Updating order status to "processing"...');
-      await repository.updateOrderStatus(
-        orderId,
-        'processing',
-        notes: 'Pesanan diterima dan sedang diproses',
-      );
-      debugPrint('✅ [PROSES] Order status updated');
+      // Accept order (change status to "processing")
+      debugPrint('📋 [PROSES] Accepting order...');
+      final acceptResponse = await repository.acceptOrder(orderId);
+      debugPrint('✅ [PROSES] Order accepted');
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

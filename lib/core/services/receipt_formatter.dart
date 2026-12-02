@@ -4,8 +4,6 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:image/image.dart' as img;
 
-import 'chinese_text_to_image_service.dart';
-
 /// Service untuk format receipt printer dengan berbagai jenis
 class ReceiptFormatter {
   /// Helper untuk check apakah variant adalah default/tidak meaningful
@@ -19,18 +17,6 @@ class ReceiptFormatter {
         lowerVariant.contains('biasa') ||
         lowerVariant.contains('default') ||
         lowerVariant.contains('none');
-  }
-
-  /// Helper untuk check apakah teks mengandung karakter Mandarin/China
-  /// Jika ada, akan dikonversi ke gambar saat print
-  static bool _containsChineseText(String text) {
-    final chineseRegex = RegExp(
-      r'[\u4E00-\u9FFF]|'
-      r'[\u3040-\u309F]|'
-      r'[\u30A0-\u30FF]|'
-      r'[\uAC00-\uD7AF]',
-    );
-    return chineseRegex.hasMatch(text);
   }
 
   /// Strip karakter Mandarin/China dari text
