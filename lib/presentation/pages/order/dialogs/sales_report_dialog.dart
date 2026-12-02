@@ -638,7 +638,13 @@ class _SalesReportDialogState extends State<SalesReportDialog>
                 ),
                 child: IconButton(
                   icon: const Icon(Icons.print, color: Colors.white, size: 22),
-                  onPressed: _printReport,
+                  onPressed: () {
+                    if (_tabController.index == 0) {
+                      _printSalesReport();
+                    } else {
+                      _printCashierReport();
+                    }
+                  },
                   tooltip: 'Print',
                   splashRadius: 24,
                 ),
@@ -1241,13 +1247,13 @@ class _SalesReportDialogState extends State<SalesReportDialog>
     );
   }
 
-  Future<void> _printReport() async {
+  Future<void> _printCashierReport() async {
     if (_reportData == null) return;
 
     try {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('🖨️ Mempersiapkan laporan untuk dicetak...'),
+          content: Text('🖨️ Mempersiapkan laporan kasir untuk dicetak...'),
           duration: Duration(seconds: 2),
         ),
       );
@@ -1256,7 +1262,7 @@ class _SalesReportDialogState extends State<SalesReportDialog>
       final StringBuffer reportText = StringBuffer();
 
       reportText.writeln('');
-      reportText.writeln('====== LAPORAN PENJUALAN HARIAN ======');
+      reportText.writeln('====== LAPORAN KASIR ======');
       reportText.writeln('');
 
       reportText.writeln(
@@ -1292,57 +1298,7 @@ class _SalesReportDialogState extends State<SalesReportDialog>
       );
       reportText.writeln('');
 
-      // ITEM DETAILS
-      debugPrint(
-        '🖨️ [ITEM DEBUG] Products count: ${_reportData!.products.length}',
-      );
-      if (_reportData!.products.isNotEmpty) {
-        reportText.writeln('======================================');
-        reportText.writeln('ITEM');
-        reportText.writeln('======================================');
-
-        for (final product in _reportData!.products) {
-          debugPrint(
-            '🖨️ [ITEM DEBUG] Product: ${product.productName}, qty: ${product.totalQty}, price: ${product.unitPrice}',
-          );
-
-          // Extract product name before parentheses/Mandarin characters
-          final cleanProductName = _extractProductName(product.productName);
-
-          if (cleanProductName.isEmpty) {
-            debugPrint(
-              '🖨️ [ITEM DEBUG] Skipping empty product name: ${product.productName}',
-            );
-            continue;
-          }
-
-          final productName = cleanProductName.length > 20
-              ? cleanProductName.substring(0, 20)
-              : cleanProductName;
-
-          reportText.writeln(productName);
-          reportText.writeln(
-            _buildLeftRight(
-              'Qty: ${product.totalQty}x',
-              '@ ${_currencyFormat.format(product.unitPrice)}',
-              width: 42,
-            ),
-          );
-          reportText.writeln(
-            _buildLeftRight(
-              '',
-              '= ${_currencyFormat.format(product.subtotal)}',
-              width: 42,
-            ),
-          );
-          reportText.writeln('');
-        }
-      } else {
-        debugPrint('🖨️ [ITEM DEBUG] No products found in report data');
-      }
-
-      reportText.writeln('');
-
+      // DISCOUNTS
       if (_reportData!.summary.totalDiscount > 0 &&
           _reportData!.discounts.isNotEmpty) {
         reportText.writeln('======================================');
@@ -1384,13 +1340,6 @@ class _SalesReportDialogState extends State<SalesReportDialog>
         _buildLeftRight(
           'Pajak (PB1)',
           _currencyFormat.format(_reportData!.summary.totalTax),
-          width: 42,
-        ),
-      );
-      reportText.writeln(
-        _buildLeftRight(
-          'Rata2/Order',
-          _currencyFormat.format(_reportData!.summary.avgOrderValue),
           width: 42,
         ),
       );
@@ -1446,71 +1395,150 @@ class _SalesReportDialogState extends State<SalesReportDialog>
       }
       reportText.writeln('');
 
-      debugPrint('🖨️ Report text prepared for printing');
-
-      // Send to cashier printer
-      try {
-        final printerRepo = PrinterRepository();
-        final cashierPrinter = await printerRepo.getCashierPrinter();
-
-        if (cashierPrinter == null || !cashierPrinter.isEnabled) {
-          debugPrint('⚠️ Printer kasir tidak tersedia atau tidak diaktifkan');
-          if (!mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('⚠️ Printer kasir tidak tersedia'),
-              backgroundColor: Colors.orange,
-              duration: Duration(seconds: 2),
-            ),
-          );
-          return;
-        }
-
-        debugPrint(
-          '📤 Sending sales report to printer: ${cashierPrinter.name}',
-        );
-
-        // Convert to ESC/POS format
-        final bytes = _textToPrinterBytes(reportText.toString());
-
-        // Send to printer via socket
-        final socket = await Socket.connect(
-          cashierPrinter.ip,
-          int.parse(cashierPrinter.port),
-          timeout: const Duration(seconds: 5),
-        );
-
-        socket.add(bytes);
-        await socket.flush();
-        await socket.close();
-
-        debugPrint('✅ Report sent to printer successfully');
-
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('✅ Laporan telah dicetak ke printer kasir'),
-            backgroundColor: Colors.green,
-            duration: Duration(seconds: 2),
-          ),
-        );
-      } catch (e) {
-        debugPrint('❌ Error sending to printer: $e');
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('❌ Gagal mengirim ke printer: ${e.toString()}'),
-            backgroundColor: Colors.red,
-            duration: const Duration(seconds: 3),
-          ),
-        );
-      }
+      await _sendToPrinter(reportText.toString(), 'Report Kasir');
     } catch (e) {
-      debugPrint('❌ Error printing report: $e');
+      debugPrint('❌ Error printing cashier report: $e');
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('❌ Gagal mencetak: ${e.toString()}'),
+          backgroundColor: Colors.red,
+          duration: const Duration(seconds: 3),
+        ),
+      );
+    }
+  }
+
+  Future<void> _printSalesReport() async {
+    if (_reportData == null) return;
+
+    try {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('🖨️ Mempersiapkan laporan penjualan untuk dicetak...'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+
+      final StringBuffer reportText = StringBuffer();
+
+      reportText.writeln('');
+      reportText.writeln('====== LAPORAN PENJUALAN ======');
+      reportText.writeln('');
+
+      reportText.writeln(
+        'Periode: ${_reportData!.period.dateFrom} s/d ${_reportData!.period.dateTo}',
+      );
+      reportText.writeln(
+        'Waktu: ${_reportData!.period.timeFrom} - ${_reportData!.period.timeTo}',
+      );
+      reportText.writeln('');
+
+      // ITEM DETAILS
+      if (_reportData!.products.isNotEmpty) {
+        reportText.writeln('======================================');
+        reportText.writeln('ITEM TERJUAL');
+        reportText.writeln('======================================');
+
+        int totalQty = 0;
+
+        for (final product in _reportData!.products) {
+          final cleanProductName = _extractProductName(product.productName);
+
+          if (cleanProductName.isEmpty) {
+            continue;
+          }
+
+          final productName = cleanProductName.length > 25
+              ? cleanProductName.substring(0, 25)
+              : cleanProductName;
+
+          reportText.writeln(
+            _buildLeftRight(productName, '${product.totalQty}x', width: 35),
+          );
+
+          totalQty += product.totalQty;
+        }
+
+        reportText.writeln('');
+        reportText.writeln('======================================');
+        reportText.writeln(
+          _buildLeftRight('TOTAL QTY', '$totalQty pcs', width: 35),
+        );
+        reportText.writeln('======================================');
+        reportText.writeln('');
+      } else {
+        reportText.writeln('Tidak ada data penjualan');
+        reportText.writeln('');
+      }
+
+      await _sendToPrinter(reportText.toString(), 'Report Penjualan');
+    } catch (e) {
+      debugPrint('❌ Error printing sales report: $e');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('❌ Gagal mencetak: ${e.toString()}'),
+          backgroundColor: Colors.red,
+          duration: const Duration(seconds: 3),
+        ),
+      );
+    }
+  }
+
+  Future<void> _sendToPrinter(String reportText, String reportType) async {
+    try {
+      debugPrint('🖨️ Report text prepared for printing');
+
+      // Send to cashier printer
+      final printerRepo = PrinterRepository();
+      final cashierPrinter = await printerRepo.getCashierPrinter();
+
+      if (cashierPrinter == null || !cashierPrinter.isEnabled) {
+        debugPrint('⚠️ Printer kasir tidak tersedia atau tidak diaktifkan');
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('⚠️ Printer kasir tidak tersedia'),
+            backgroundColor: Colors.orange,
+            duration: Duration(seconds: 2),
+          ),
+        );
+        return;
+      }
+
+      debugPrint('📤 Sending $reportType to printer: ${cashierPrinter.name}');
+
+      // Convert to ESC/POS format
+      final bytes = _textToPrinterBytes(reportText);
+
+      // Send to printer via socket
+      final socket = await Socket.connect(
+        cashierPrinter.ip,
+        int.parse(cashierPrinter.port),
+        timeout: const Duration(seconds: 5),
+      );
+
+      socket.add(bytes);
+      await socket.flush();
+      await socket.close();
+
+      debugPrint('✅ $reportType sent to printer successfully');
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('✅ $reportType telah dicetak ke printer kasir'),
+          backgroundColor: Colors.green,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    } catch (e) {
+      debugPrint('❌ Error sending to printer: $e');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('❌ Gagal mengirim ke printer: ${e.toString()}'),
           backgroundColor: Colors.red,
           duration: const Duration(seconds: 3),
         ),
