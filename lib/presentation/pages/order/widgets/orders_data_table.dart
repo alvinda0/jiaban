@@ -355,7 +355,7 @@ class _OrdersDataTableState extends State<OrdersDataTable> {
             // - For split orders: to view split details (even if paid)
             if (showSplitButton)
               _actionButton(
-                label: 'Split Bill',
+                label: order.isSplit ? 'Split Bill' : 'Split',
                 color: Colors.purple[600]!,
                 onPressed: () => widget.onSplit!(order.id),
               ),

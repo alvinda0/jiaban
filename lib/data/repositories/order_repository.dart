@@ -651,40 +651,57 @@ class OrderRepository {
         final index = entry.key;
         final split = entry.value as Map<String, dynamic>;
 
-        return {
-          'id': (index + 1).toString(),
-          'label': split['name'] ?? 'Bill ${index + 1}',
-          'items': splitBy == 'item'
-              ? (split['items'] as List?)?.cast<Map<String, dynamic>>().map((
-                      item,
-                    ) {
-                      debugPrint(
-                        '🔄 Item mapping: ${item['order_detail_id']}, quantity: ${item['quantity']}, unit_price: ${item['unit_price']}',
-                      );
-                      return {
-                        'order_detail_id': item['order_detail_id'],
-                        'quantity': item['quantity'],
-                        'unit_price': item['unit_price'],
-                      };
-                    }).toList() ??
-                    []
-              : [],
-          'amount': split['total'],
-          'applied_stage':
-              split['applied_stage'] ??
-              'bill', // Pass through or default to 'bill'
-        };
+        if (splitBy == 'item') {
+          // Per Item mode: use /split-bills endpoint
+          final bill = <String, dynamic>{
+            'label': split['name'] ?? 'Bill ${index + 1}',
+          };
+
+          bill['items'] =
+              (split['items'] as List?)?.cast<Map<String, dynamic>>().map((
+                item,
+              ) {
+                debugPrint(
+                  '🔄 Item mapping: ${item['order_detail_id']}, quantity: ${item['quantity']}, unit_price: ${item['unit_price']}',
+                );
+                return {
+                  'order_item_id': item['order_detail_id'],
+                  'qty': item['quantity'],
+                };
+              }).toList() ??
+              [];
+
+          return bill;
+        } else {
+          // Per Amount mode: use /split-bill endpoint
+          return {
+            'id': (index + 1).toString(),
+            'label': split['name'] ?? 'Bill ${index + 1}',
+            'item_ids': [],
+            'amount': split['total'],
+          };
+        }
       }).toList();
 
-      final apiRequestBody = {'split_by': splitBy, 'splits': apiSplits};
+      // Choose endpoint based on split mode
+      String endpoint;
+      Map<String, dynamic> apiRequestBody;
+
+      if (splitBy == 'item') {
+        endpoint = '/split-bills'; // plural for per-item
+        apiRequestBody = {'bills': apiSplits};
+      } else {
+        endpoint = '/split-bill'; // singular for per-amount
+        apiRequestBody = {'split_by': splitBy, 'splits': apiSplits};
+      }
 
       debugPrint(
-        '🌐 Repository: Making POST request to /stores/$storeId/orders/$orderId/split-bill',
+        '🌐 Repository: Making POST request to /stores/$storeId/orders/$orderId$endpoint',
       );
       debugPrint('🌐 Repository: Transformed API body: $apiRequestBody');
 
       final response = await _dioClient.dio.post(
-        '/stores/$storeId/orders/$orderId/split-bill',
+        '/stores/$storeId/orders/$orderId$endpoint',
         data: apiRequestBody,
       );
 
