@@ -498,14 +498,16 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
         orderMethod: widget.orderDetail.orderMethod,
         status: widget.orderDetail.status,
         dishStatus: widget.orderDetail.dishStatus,
-        baseAmount: split.amount, // Set baseAmount to split.amount
+        baseAmount: split.subtotal.toInt(), // Use split's subtotal
         discountRate: 0, // No recalculation needed
-        discountAmount: 0, // Discount already applied by backend
+        discountAmount: split.discountAmount.toInt(), // Discount from split
         taxRate: 0, // No recalculation needed
-        taxAmount: 0, // Tax already applied by backend
-        taxes: [],
+        taxAmount:
+            split.serviceChargeAmount.toInt() +
+            split.taxAmount.toInt(), // SC + Tax from split
+        taxes: [], // Keep empty - we'll display manually
         adjustmentAmount: 0, // No adjustment for split bills
-        totalAmount: split.amount, // This is what we pay
+        totalAmount: split.amount.toInt(), // This is what we pay
         notes: 'Split Bill: ${split.name}',
         promoCode:
             applicablePromoCode ?? '', // ✅ Use applicable promo code or empty

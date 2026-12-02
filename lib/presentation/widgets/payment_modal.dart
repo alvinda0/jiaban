@@ -72,6 +72,7 @@ Future<void> showPaymentModal(
   onPaymentSuccess,
   List<PaymentMethod> methods = kPaymentMethods,
   String? initialPromoCode,
+  String? initialPromoName,
 }) {
   return showDialog(
     context: context,
@@ -88,6 +89,7 @@ Future<void> showPaymentModal(
           onPaymentSuccess: onPaymentSuccess,
           methods: methods,
           initialPromoCode: initialPromoCode,
+          initialPromoName: initialPromoName,
         ),
       ),
     ),
@@ -112,6 +114,7 @@ class PaymentModal extends StatefulWidget {
   onPaymentSuccess;
   final List<PaymentMethod> methods;
   final String? initialPromoCode;
+  final String? initialPromoName;
 
   const PaymentModal({
     super.key,
@@ -120,6 +123,7 @@ class PaymentModal extends StatefulWidget {
     this.onPaymentSuccess,
     this.methods = kPaymentMethods,
     this.initialPromoCode,
+    this.initialPromoName,
   });
 
   @override
@@ -140,6 +144,8 @@ class _PaymentModalState extends State<PaymentModal> {
   String? _appliedPromoCode;
   String? _appliedPromoName;
   double _appliedPromoDiscount = 0;
+  bool _isAutoAppliedPromo =
+      false; // Track if promo was auto-applied (not manually selected)
 
   // Default Cash. Set ke null agar default "-- Pilih Metode Pembayaran --".
   PaymentMethod? _method;
@@ -260,6 +266,29 @@ class _PaymentModalState extends State<PaymentModal> {
     _receivedCtrl = TextEditingController(
       text: formatRp(100000, withPrefix: false),
     );
+
+    // If initialPromoCode is provided, mark it as applied
+    if (widget.initialPromoCode != null &&
+        widget.initialPromoCode!.isNotEmpty) {
+      _appliedPromoCode = widget.initialPromoCode;
+      _appliedPromoName = widget.initialPromoName ?? 'Diskon';
+      _isAutoAppliedPromo = true;
+      debugPrint(
+        '✅ Payment Modal: initialPromoCode set to: ${widget.initialPromoCode}',
+      );
+    }
+
+    // Also check if order has discount (split bill with voucher applied)
+    final hasDiscount = widget.orderDetail.discountAmount > 0;
+    if (hasDiscount && _appliedPromoCode == null) {
+      _appliedPromoCode = 'VOUCHER_APPLIED';
+      _appliedPromoName = 'Diskon Voucher';
+      _isAutoAppliedPromo = true;
+      debugPrint(
+        '✅ Payment Modal: Voucher discount detected - Amount: ${widget.orderDetail.discountAmount}',
+      );
+    }
+
     // Load available promo codes after widget is mounted
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadAvailablePromos();
@@ -377,6 +406,7 @@ class _PaymentModalState extends State<PaymentModal> {
           _appliedPromoCode = promoCode;
           _appliedPromoName = promoName;
           _appliedPromoDiscount = discount;
+          _isAutoAppliedPromo = false; // User manually selected promo
         });
 
         ScaffoldMessenger.of(context).showSnackBar(
@@ -503,13 +533,13 @@ class _PaymentModalState extends State<PaymentModal> {
           ),
           const SizedBox(height: 10),
           _billRow('Subtotal', formatRp(_subtotal)),
-          if (_discount > 0)
-            _billRow(
-              'Diskon',
-              '- ${formatRp(_discount)}',
-              valueColor: _red,
-              badge: _voucherName == null ? null : 'Voucher $_voucherName',
-            ),
+          _billRow(
+            'Diskon',
+            _discount > 0 ? '- ${formatRp(_discount)}' : 'Rp 0',
+            valueColor: _discount > 0 ? _red : Colors.grey,
+          ),
+          _billRow('Service Charge (5%)', formatRp(_serviceCharge)),
+          _billRow('Pajak/PB1 (10%)', formatRp(_tax)),
           if (_adjustment != 0)
             _billRow(
               'Penyesuaian',
@@ -518,49 +548,6 @@ class _PaymentModalState extends State<PaymentModal> {
                   : '- ${formatRp(_adjustment.abs())}',
               valueColor: _adjustment > 0 ? _greenDark : _red,
             ),
-          // Display taxes - use recalculated values if discount exists
-          if (widget.orderDetail.taxes.isNotEmpty)
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Find SC rate and display with recalculated value
-                ...(() {
-                  for (var tax in widget.orderDetail.taxes) {
-                    if (tax.name.toLowerCase().contains('service') ||
-                        tax.name.toLowerCase().contains('sc')) {
-                      if (_serviceCharge > 0) {
-                        return [
-                          _billRow(
-                            '${tax.name} (${tax.rate.toStringAsFixed(1)}%)',
-                            formatRp(_serviceCharge),
-                          ),
-                        ];
-                      }
-                    }
-                  }
-                  return [];
-                }()),
-                // Find Tax rate and display with recalculated value
-                ...(() {
-                  for (var tax in widget.orderDetail.taxes) {
-                    if (!tax.name.toLowerCase().contains('service') &&
-                        !tax.name.toLowerCase().contains('sc')) {
-                      if (_tax > 0) {
-                        return [
-                          _billRow(
-                            '${tax.name} (${tax.rate.toStringAsFixed(1)}%)',
-                            formatRp(_tax),
-                          ),
-                        ];
-                      }
-                    }
-                  }
-                  return [];
-                }()),
-              ],
-            )
-          else if (_tax > 0)
-            _billRow('Pajak', formatRp(_tax)),
           if (_isFree)
             _billRow(
               'Complimentary',
@@ -882,13 +869,21 @@ class _PaymentModalState extends State<PaymentModal> {
             ],
           )
         else
-          // Show applied promo
+        // Show ONLY ONE discount/promo section
+        if (_appliedPromoCode != null) ...[
+          const SizedBox(height: 8),
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: const Color(0xFFF3F4F6),
-              border: Border.all(color: _green),
+              color: _isAutoAppliedPromo
+                  ? const Color(0xFFFEF3C7)
+                  : Colors.green[50],
+              border: Border.all(
+                color: _isAutoAppliedPromo
+                    ? const Color(0xFFFBBF24)
+                    : Colors.green[200]!,
+              ),
               borderRadius: BorderRadius.circular(8),
             ),
             child: Column(
@@ -896,14 +891,24 @@ class _PaymentModalState extends State<PaymentModal> {
               children: [
                 Row(
                   children: [
-                    const Icon(Icons.check, size: 14, color: _greenDark),
+                    Icon(
+                      Icons.check,
+                      size: 14,
+                      color: _isAutoAppliedPromo
+                          ? const Color(0xFF92400E)
+                          : _greenDark,
+                    ),
                     const SizedBox(width: 4),
-                    const Text(
-                      'Promo berhasil diterapkan',
+                    Text(
+                      _isAutoAppliedPromo
+                          ? 'Diskon kode booking'
+                          : 'Promo berhasil diterapkan',
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
-                        color: _greenDark,
+                        color: _isAutoAppliedPromo
+                            ? const Color(0xFF92400E)
+                            : _greenDark,
                       ),
                     ),
                     if (_appliedPromoName != null) ...[
@@ -914,11 +919,13 @@ class _PaymentModalState extends State<PaymentModal> {
                           vertical: 2,
                         ),
                         decoration: BoxDecoration(
-                          color: _greenDark,
+                          color: _isAutoAppliedPromo
+                              ? const Color(0xFF92400E)
+                              : _greenDark,
                           borderRadius: BorderRadius.circular(3),
                         ),
                         child: Text(
-                          'Promo $_appliedPromoName',
+                          'Voucher $_appliedPromoName',
                           style: const TextStyle(
                             fontSize: 8,
                             color: Colors.white,
@@ -931,99 +938,41 @@ class _PaymentModalState extends State<PaymentModal> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Potongan: ${formatRp(_appliedPromoDiscount)}',
+                  'Potongan: ${formatRp(_appliedPromoDiscount > 0 ? _appliedPromoDiscount : (_discount))}',
                   style: const TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
                     color: _red,
                   ),
                 ),
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  onPressed: () => setState(() {
-                    _appliedPromoCode = null;
-                    _appliedPromoName = null;
-                    _appliedPromoDiscount = 0;
-                    _selectedPromo = null;
-                  }),
-                  icon: const Icon(Icons.close, size: 14),
-                  label: const Text(
-                    'Hapus Promo',
-                    style: TextStyle(fontSize: 10),
-                  ),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: _red,
-                    side: const BorderSide(color: _red),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 6,
+                if (!_isAutoAppliedPromo) ...[
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: () => setState(() {
+                      _appliedPromoCode = null;
+                      _appliedPromoName = null;
+                      _appliedPromoDiscount = 0;
+                      _selectedPromo = null;
+                      _isAutoAppliedPromo = false;
+                    }),
+                    icon: const Icon(Icons.close, size: 14),
+                    label: const Text(
+                      'Hapus Promo',
+                      style: TextStyle(fontSize: 10),
                     ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        // Also show existing discount/voucher from orderDetail
-        if (_discount - _appliedPromoDiscount > 0 || _voucherName != null) ...[
-          const SizedBox(height: 8),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: const Color(0xFFFEF3C7),
-              border: Border.all(color: const Color(0xFFFBBF24)),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const Icon(Icons.check, size: 14, color: Color(0xFF92400E)),
-                    const SizedBox(width: 4),
-                    const Text(
-                      'Diskon kode booking',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF92400E),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: _red,
+                      side: const BorderSide(color: _red),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 6,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(4),
                       ),
                     ),
-                    if (_voucherName != null) ...[
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF92400E),
-                          borderRadius: BorderRadius.circular(3),
-                        ),
-                        child: Text(
-                          'Voucher $_voucherName',
-                          style: const TextStyle(
-                            fontSize: 8,
-                            color: Colors.white,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Potongan: ${formatRp(_discount - _appliedPromoDiscount)}',
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: _red,
                   ),
-                ),
+                ],
               ],
             ),
           ),
@@ -1199,10 +1148,15 @@ class _PaymentModalState extends State<PaymentModal> {
 
                         // Call onPay and WAIT for it to complete
                         // Send _amountToSend (actual amount) instead of _payable (display amount)
+                        // Only send promo code if it was NEWLY selected (not auto-applied from order)
+                        final promoCodeToSend = _isAutoAppliedPromo
+                            ? null
+                            : _appliedPromoCode;
+
                         await widget.onPay?.call(
                           _method!,
                           _received,
-                          _appliedPromoCode,
+                          promoCodeToSend,
                           _amountToSend,
                         );
 
