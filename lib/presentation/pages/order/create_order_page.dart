@@ -4,7 +4,6 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:loading_animation_widget/loading_animation_widget.dart';
 import 'package:provider/provider.dart';
@@ -27,7 +26,6 @@ import '../../../data/repositories/voucher_repository.dart';
 import '../../../data/repositories/store_repository.dart';
 import '../../../data/models/promotion/promo_validation_response.dart';
 import '../../../data/models/tables/qr_code_model.dart';
-import '../../../core/services/cache_service.dart';
 import 'widgets/products_section.dart';
 import 'widgets/order_list_section.dart';
 import 'widgets/payment_section_localized.dart';

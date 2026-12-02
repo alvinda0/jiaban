@@ -1974,9 +1974,7 @@ class _OrdersPageState extends State<OrdersPage> {
                 ),
               ),
               Container(
-                padding: const EdgeInsets.only(
-                  right: 70,
-                ), // Add padding for floating buttons
+                padding: const EdgeInsets.only(right: 70),
                 child: OrdersPaginationBar(
                   total: state.metadata.total,
                   currentPage: _currentPage,
