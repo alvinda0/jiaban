@@ -492,18 +492,12 @@ class ReceiptFormatter {
     final buffer = StringBuffer();
     const divider = '==========================================';
 
-    // Logo as image marker (untuk async processing in _textToPrinterBytesWithImage)
     if (logoUrl != null && logoUrl.isNotEmpty) {
       buffer.writeln('[IMAGE_START]');
       buffer.writeln(logoUrl);
       buffer.writeln('[IMAGE_END]');
     }
 
-    // Professional header
-    buffer.writeln('');
-    buffer.writeln(divider);
-
-    // Store header (centered)
     if (storeName != null && storeName.isNotEmpty) {
       final name = storeName.length > 42
           ? storeName.substring(0, 42)
