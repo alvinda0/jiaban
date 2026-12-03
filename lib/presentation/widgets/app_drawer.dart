@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shimmer/shimmer.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+
 import '../../core/constants/menu_items.dart';
 import '../../core/services/cache_service.dart';
 import '../../data/models/user_response.dart';
@@ -28,7 +29,7 @@ class _AppDrawerState extends State<AppDrawer> {
   void initState() {
     super.initState();
     _cacheService = context.read<CacheService>();
-    
+
     // Load user data - with cache first strategy
     _loadUserDataWithCache();
     _loadPackageInfo();
@@ -37,13 +38,13 @@ class _AppDrawerState extends State<AppDrawer> {
   Future<void> _loadUserDataWithCache() async {
     // Check cache first
     final cachedUser = await _cacheService.get('user_profile');
-    
+
     if (cachedUser != null) {
       debugPrint('✅ Using cached user profile (instant load)');
       // Don't load from API if we have cache
       return;
     }
-    
+
     // No cache - fetch from API
     debugPrint('📡 No cache found, fetching from API...');
     context.read<UserBloc>().add(LoadUser());
@@ -69,21 +70,17 @@ class _AppDrawerState extends State<AppDrawer> {
             child: BlocBuilder<UserBloc, UserState>(
               builder: (context, state) {
                 List<MenuItem> filteredMenus = [];
-                
+
                 if (state is UserLoaded) {
                   final userRole = state.userData.role.name;
-                  
+
                   // Cache user profile with role
-                  _cacheService.set(
-                    'user_profile',
-                    {
-                      'name': state.userData.user.name,
-                      'email': state.userData.user.email,
-                      'role': userRole,
-                    },
-                    maxAge: const Duration(hours: 24),
-                  );
-                  
+                  _cacheService.set('user_profile', {
+                    'name': state.userData.user.name,
+                    'email': state.userData.user.email,
+                    'role': userRole,
+                  }, maxAge: const Duration(hours: 24));
+
                   filteredMenus = getFilteredMenuItems(userRole);
                 } else if (state is UserLoading) {
                   // Show cached menus while loading
@@ -94,13 +91,20 @@ class _AppDrawerState extends State<AppDrawer> {
                         try {
                           final cachedMap = snapshot.data;
                           if (cachedMap is Map) {
-                            final cachedData = Map<String, dynamic>.from(cachedMap as Map);
-                            final cachedRole = cachedData['role'] as String? ?? '';
-                            final cachedMenus = getFilteredMenuItems(cachedRole);
-                            
+                            final cachedData = Map<String, dynamic>.from(
+                              cachedMap as Map,
+                            );
+                            final cachedRole =
+                                cachedData['role'] as String? ?? '';
+                            final cachedMenus = getFilteredMenuItems(
+                              cachedRole,
+                            );
+
                             return ListView(
                               padding: EdgeInsets.zero,
-                              children: cachedMenus.map((item) => _buildMenuItem(item)).toList(),
+                              children: cachedMenus
+                                  .map((item) => _buildMenuItem(item))
+                                  .toList(),
                             );
                           }
                         } catch (e) {
@@ -119,14 +123,21 @@ class _AppDrawerState extends State<AppDrawer> {
                         try {
                           final cachedMap = snapshot.data;
                           if (cachedMap is Map) {
-                            final cachedData = Map<String, dynamic>.from(cachedMap as Map);
-                            final cachedRole = cachedData['role'] as String? ?? '';
-                            final cachedMenus = getFilteredMenuItems(cachedRole);
-                            
+                            final cachedData = Map<String, dynamic>.from(
+                              cachedMap as Map,
+                            );
+                            final cachedRole =
+                                cachedData['role'] as String? ?? '';
+                            final cachedMenus = getFilteredMenuItems(
+                              cachedRole,
+                            );
+
                             if (cachedMenus.isNotEmpty) {
                               return ListView(
                                 padding: EdgeInsets.zero,
-                                children: cachedMenus.map((item) => _buildMenuItem(item)).toList(),
+                                children: cachedMenus
+                                    .map((item) => _buildMenuItem(item))
+                                    .toList(),
                               );
                             }
                           }
@@ -134,19 +145,24 @@ class _AppDrawerState extends State<AppDrawer> {
                           debugPrint('⚠️ Error casting cache: $e');
                         }
                       }
-                      
+
                       return Center(
                         child: Padding(
                           padding: const EdgeInsets.all(20.0),
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              const Icon(Icons.error_outline, size: 48, color: Colors.red),
+                              const Icon(
+                                Icons.error_outline,
+                                size: 48,
+                                color: Colors.red,
+                              ),
                               const SizedBox(height: 16),
                               const Text('Gagal memuat menu'),
                               const SizedBox(height: 8),
                               ElevatedButton(
-                                onPressed: () => context.read<UserBloc>().add(LoadUser()),
+                                onPressed: () =>
+                                    context.read<UserBloc>().add(LoadUser()),
                                 child: const Text('Coba Lagi'),
                               ),
                             ],
@@ -164,13 +180,20 @@ class _AppDrawerState extends State<AppDrawer> {
                         try {
                           final cachedMap = snapshot.data;
                           if (cachedMap is Map) {
-                            final cachedData = Map<String, dynamic>.from(cachedMap as Map);
-                            final cachedRole = cachedData['role'] as String? ?? '';
-                            final cachedMenus = getFilteredMenuItems(cachedRole);
-                            
+                            final cachedData = Map<String, dynamic>.from(
+                              cachedMap as Map,
+                            );
+                            final cachedRole =
+                                cachedData['role'] as String? ?? '';
+                            final cachedMenus = getFilteredMenuItems(
+                              cachedRole,
+                            );
+
                             return ListView(
                               padding: EdgeInsets.zero,
-                              children: cachedMenus.map((item) => _buildMenuItem(item)).toList(),
+                              children: cachedMenus
+                                  .map((item) => _buildMenuItem(item))
+                                  .toList(),
                             );
                           }
                         } catch (e) {
@@ -196,7 +219,9 @@ class _AppDrawerState extends State<AppDrawer> {
 
                 return ListView(
                   padding: EdgeInsets.zero,
-                  children: filteredMenus.map((item) => _buildMenuItem(item)).toList(),
+                  children: filteredMenus
+                      .map((item) => _buildMenuItem(item))
+                      .toList(),
                 );
               },
             ),
@@ -257,7 +282,10 @@ class _AppDrawerState extends State<AppDrawer> {
               leading: const Icon(Icons.logout, color: Colors.red),
               title: const Text(
                 'Logout',
-                style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold),
+                style: TextStyle(
+                  color: Colors.red,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
               onTap: () => _showLogoutDialog(),
             ),
@@ -279,10 +307,7 @@ class _AppDrawerState extends State<AppDrawer> {
                   ),
                 Text(
                   '© $currentYear',
-                  style: TextStyle(
-                    fontSize: 10,
-                    color: Colors.grey[500],
-                  ),
+                  style: TextStyle(fontSize: 10, color: Colors.grey[500]),
                 ),
               ],
             ),
@@ -322,12 +347,9 @@ class _AppDrawerState extends State<AppDrawer> {
   void _performLogout() async {
     context.read<AuthBloc>().add(LogoutRequested());
     await Future.delayed(const Duration(milliseconds: 100));
-    
+
     if (mounted) {
-      Navigator.of(context).pushNamedAndRemoveUntil(
-        '/',
-        (route) => false,
-      );
+      Navigator.of(context).pushNamedAndRemoveUntil('/', (route) => false);
     }
   }
 
@@ -336,76 +358,23 @@ class _AppDrawerState extends State<AppDrawer> {
       builder: (context, state) {
         if (state is UserLoaded) {
           final userData = state.userData;
-          
-          // Cache user profile untuk next open (24 jam)
-          _cacheService.set(
-            'user_profile',
-            {
-              'name': userData.name,
-              'email': userData.email,
-              'role': userData.roleName,
-            },
-            maxAge: const Duration(hours: 24),
-          );
-          
+
           return _buildUserHeader(userData, context);
         } else if (state is UserLoading) {
-          // Try show cached data while loading
-          return FutureBuilder(
-            future: _cacheService.get('user_profile'),
-            builder: (context, snapshot) {
-              if (snapshot.hasData && snapshot.data != null) {
-                try {
-                  final cachedMap = snapshot.data;
-                  if (cachedMap is Map) {
-                    final cachedData = Map<String, dynamic>.from(cachedMap as Map);
-                    return _buildCachedUserHeader(cachedData, context);
-                  }
-                } catch (e) {
-                  debugPrint('⚠️ Error casting cache: $e');
-                }
-              }
-              return _buildDrawerHeaderShimmer();
-            },
-          );
+          return _buildDrawerHeaderShimmer();
         } else if (state is UserError) {
-          // Show cached data on error
-          return FutureBuilder(
-            future: _cacheService.get('user_profile'),
-            builder: (context, snapshot) {
-              if (snapshot.hasData && snapshot.data != null) {
-                try {
-                  final cachedMap = snapshot.data;
-                  if (cachedMap is Map) {
-                    final cachedData = Map<String, dynamic>.from(cachedMap as Map);
-                    return _buildCachedUserHeader(cachedData, context);
-                  }
-                } catch (e) {
-                  debugPrint('⚠️ Error casting cache: $e');
-                }
-              }
-              return _buildDrawerHeaderError();
-            },
-          );
+          return _buildDrawerHeaderError();
         } else {
-          // Try show cached data
-          return FutureBuilder(
-            future: _cacheService.get('user_profile'),
-            builder: (context, snapshot) {
-              if (snapshot.hasData && snapshot.data != null) {
-                try {
-                  final cachedMap = snapshot.data;
-                  if (cachedMap is Map) {
-                    final cachedData = Map<String, dynamic>.from(cachedMap as Map);
-                    return _buildCachedUserHeader(cachedData, context);
-                  }
-                } catch (e) {
-                  debugPrint('⚠️ Error casting cache: $e');
-                }
+          // Load user data fresh (no cache) on initial build
+          if (!_isRefreshingInBackground) {
+            _isRefreshingInBackground = true;
+            Future.microtask(() {
+              if (mounted) {
+                context.read<UserBloc>().add(LoadUser());
               }
-              return _buildDrawerHeaderShimmer();
-            },
-          );
+            });
+          }
+          return _buildDrawerHeaderShimmer();
         }
       },
     );
@@ -449,50 +418,6 @@ class _AppDrawerState extends State<AppDrawer> {
     );
   }
 
-  Widget _buildCachedUserHeader(Map<String, dynamic> cachedData, BuildContext context) {
-    final name = cachedData['name'] as String? ?? 'User';
-    final email = cachedData['email'] as String? ?? '';
-    
-    // Safely handle first character
-    final firstChar = name.isNotEmpty ? name[0].toUpperCase() : 'U';
-    
-    return UserAccountsDrawerHeader(
-      decoration: BoxDecoration(
-        image: DecorationImage(
-          image: const AssetImage('assets/images/logo.jpg'),
-          fit: BoxFit.cover,
-          colorFilter: ColorFilter.mode(
-            Colors.black.withValues(alpha: 0.6),
-            BlendMode.darken,
-          ),
-        ),
-      ),
-      currentAccountPicture: CircleAvatar(
-        backgroundColor: Colors.white,
-        child: Text(
-          firstChar,
-          style: TextStyle(
-            fontSize: 32,
-            color: Theme.of(context).primaryColor,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-      ),
-      accountName: Text(
-        name,
-        style: const TextStyle(
-          fontWeight: FontWeight.bold,
-          fontSize: 16,
-          color: Colors.white,
-        ),
-      ),
-      accountEmail: Text(
-        email,
-        style: const TextStyle(color: Colors.white),
-      ),
-    );
-  }
-
   Widget _buildDrawerHeaderShimmer() {
     return DrawerHeader(
       decoration: BoxDecoration(
@@ -515,10 +440,7 @@ class _AppDrawerState extends State<AppDrawer> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const CircleAvatar(
-                  radius: 30,
-                  backgroundColor: Colors.white,
-                ),
+                const CircleAvatar(radius: 30, backgroundColor: Colors.white),
                 const SizedBox(height: 12),
                 Container(
                   width: 150,
