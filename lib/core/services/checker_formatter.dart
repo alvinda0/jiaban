@@ -3,6 +3,8 @@
 /// Support teks Mandarin yang akan dikonversi ke gambar saat print
 /// Optimized untuk full 80mm paper width (42 characters normal font)
 
+import 'package:intl/intl.dart';
+
 import 'receipt_formatter.dart';
 
 class CheckerFormatter {
@@ -31,6 +33,7 @@ class CheckerFormatter {
     required String categoryName,
     required String productName,
     required int quantity,
+    required DateTime orderTime,
     dynamic variants,
     dynamic notes,
     bool isAddedItems = false,
@@ -39,6 +42,10 @@ class CheckerFormatter {
 
     // JANGAN strip Mandarin - keep productName as is untuk image rendering
     final displayProductName = productName;
+
+    // Convert to UTC+7
+    final utc7Time = orderTime.add(const Duration(hours: 7));
+    final timeFormat = DateFormat('dd/MM/yyyy HH:mm').format(utc7Time);
 
     // Header sederhana
     buffer.writeln(textLargeSize);
@@ -52,10 +59,15 @@ class CheckerFormatter {
     );
     buffer.writeln('');
     buffer.writeln(_padRight(dashLine, largeCharWidth));
-    buffer.writeln(textNormal);
+    buffer.writeln('');
+
+    // Order info - nomor meja dan jam pesan (double size - lebih besar tapi masih fit)
+    buffer.writeln(textDoubleSize);
+    buffer.writeln('Meja : $tableNumber');
+    buffer.writeln('Jam  : $timeFormat');
+    buffer.writeln('');
 
     // Item detail - wrap product name properly jika terlalu panjang
-    buffer.writeln('');
     buffer.writeln(textLargeSize);
 
     final itemLine = '$quantity $displayProductName';
@@ -113,6 +125,7 @@ class CheckerFormatter {
     required String categoryName,
     required String productName,
     required int quantity,
+    required DateTime orderTime,
     dynamic variants,
     dynamic notes,
     bool isAddedItems = false,
@@ -152,7 +165,10 @@ class CheckerFormatter {
     buffer.writeln('Order: $orderNumber');
     buffer.writeln('Meja : $tableNumber');
     buffer.writeln('Item : $itemNumber');
-    buffer.writeln('Waktu: ${DateTime.now().toString().substring(0, 19)}');
+    final utc7ItemCheckerTime = orderTime.add(const Duration(hours: 7));
+    final itemCheckerTime = DateFormat('dd/MM/yyyy HH:mm:ss')
+        .format(utc7ItemCheckerTime);
+    buffer.writeln('Waktu: $itemCheckerTime');
     buffer.writeln('');
     buffer.writeln('DETAIL:');
     buffer.writeln('------------------------------------------');
@@ -241,6 +257,7 @@ class CheckerFormatter {
     required String orderNumber,
     required String tableNumber,
     required List<Map<String, dynamic>> items,
+    required DateTime orderTime,
     bool isAddedItems = false,
   }) {
     final buffer = StringBuffer();
@@ -259,13 +276,15 @@ class CheckerFormatter {
     _centerText(buffer, dashLineLarge, largeCharWidth);
     buffer.writeln(textNormal);
 
-    // Order info @ large font
+    // Order info @ double size font (lebih besar tapi masih fit)
     buffer.writeln('');
-    buffer.writeln(textLargeSize);
-    buffer.writeln(_padRight('No. Pesanan: $orderNumber', largeCharWidth));
-    buffer.writeln(_padRight('Meja: $tableNumber', largeCharWidth));
-    final timeStr = DateTime.now().toString().substring(0, 16);
-    buffer.writeln(_padRight('Waktu: $timeStr', largeCharWidth));
+    buffer.writeln(textDoubleSize);
+    buffer.writeln('$orderNumber');
+    buffer.writeln('Meja: $tableNumber');
+    final utc7TimeWithMandarin = orderTime.add(const Duration(hours: 7));
+    final timeStrWithMandarin = DateFormat('dd/MM/yyyy HH:mm')
+        .format(utc7TimeWithMandarin);
+    buffer.writeln('Waktu: $timeStrWithMandarin');
     buffer.writeln(_padRight(dashLineLarge, largeCharWidth));
     buffer.writeln(textNormal);
 
@@ -331,6 +350,7 @@ class CheckerFormatter {
     required String orderNumber,
     required String tableNumber,
     required List<Map<String, dynamic>> items,
+    required DateTime orderTime,
     bool isAddedItems = false,
   }) {
     final buffer = StringBuffer();
@@ -347,7 +367,9 @@ class CheckerFormatter {
     buffer.writeln(textNormal);
     buffer.writeln('Order : $orderNumber');
     buffer.writeln('Meja  : $tableNumber');
-    buffer.writeln('Waktu : ${DateTime.now().toString().substring(0, 16)}');
+    final utc7Time = orderTime.add(const Duration(hours: 7));
+    final summaryTime = DateFormat('dd/MM/yyyy HH:mm').format(utc7Time);
+    buffer.writeln('Waktu : $summaryTime');
     buffer.writeln('');
     buffer.writeln('DAFTAR PESANAN:');
     buffer.writeln('------------------------------------------');

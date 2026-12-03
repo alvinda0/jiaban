@@ -749,7 +749,7 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
       // Format payment receipt using ReceiptFormatter with detailed items
       final receiptText = ReceiptFormatter.formatPaymentReceipt(
         orderId: widget.orderDetail.orderNumber,
-        paymentTime: DateTime.now(),
+        paymentTime: DateTime.parse(widget.orderDetail.createdAt),
         totalAmount: split.amount.toDouble(),
         paymentMethod: 'CASH', // ✅ Changed from 'CETAK' to 'CASH'
         storeName: widget.orderDetail.storeName,
@@ -857,7 +857,7 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
       // Format payment receipt using ReceiptFormatter with detailed items
       final receiptText = ReceiptFormatter.formatPaymentReceipt(
         orderId: widget.orderDetail.orderNumber,
-        paymentTime: DateTime.now(),
+        paymentTime: DateTime.parse(widget.orderDetail.createdAt),
         totalAmount: split.amount
             .toDouble(), // ✅ Use amount (grand_total), not paidAmount
         paymentMethod: method.label,

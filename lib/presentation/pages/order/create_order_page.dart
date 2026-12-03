@@ -1097,7 +1097,7 @@ class _CreateOrderPageState extends State<CreateOrderPage> {
 
           receiptText = ReceiptFormatter.formatPaymentReceipt(
             orderId: orderNumber,
-            paymentTime: DateTime.now(),
+            paymentTime: DateTime.parse(orderData['created_at']),
             totalAmount: grandTotal,
             paymentMethod: isPending ? '' : paymentMethodLabel,
             storeName: storeName,

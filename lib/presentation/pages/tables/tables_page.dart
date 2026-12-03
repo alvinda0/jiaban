@@ -308,11 +308,12 @@ class _TablesViewState extends State<TablesView> {
                       if (tableNumber.startsWith('TA') ||
                           qrCode.serviceType == 'take_away') {
                         type = 'reguler'; // TA termasuk Lantai 1
-                      } else if (tableNumber.startsWith('B')) {
-                        type = 'lantai2';
-                      } else if (tableNumber.startsWith('V') ||
+                      } else if (tableNumber.startsWith('B') ||
+                          tableNumber.startsWith('VIP')) {
+                        type = 'lantai2'; // B dan VIP termasuk Lantai 2
+                      } else if (tableNumber.startsWith('CLUB') ||
                           tableNumber.startsWith('Club')) {
-                        type = 'vvip';
+                        type = 'vvip'; // Club 21 untuk VVIP
                       }
                       // A atau nomor biasa = reguler
 

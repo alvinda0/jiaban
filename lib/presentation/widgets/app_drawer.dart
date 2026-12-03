@@ -36,17 +36,8 @@ class _AppDrawerState extends State<AppDrawer> {
   }
 
   Future<void> _loadUserDataWithCache() async {
-    // Check cache first
-    final cachedUser = await _cacheService.get('user_profile');
-
-    if (cachedUser != null) {
-      debugPrint('✅ Using cached user profile (instant load)');
-      // Don't load from API if we have cache
-      return;
-    }
-
-    // No cache - fetch from API
-    debugPrint('📡 No cache found, fetching from API...');
+    // Always fetch fresh from API (no cache strategy)
+    debugPrint('📡 Loading user profile fresh from API...');
     context.read<UserBloc>().add(LoadUser());
   }
 

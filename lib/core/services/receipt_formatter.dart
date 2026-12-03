@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:image/image.dart' as img;
+import 'package:intl/intl.dart';
 
 /// Service untuk format receipt printer dengan berbagai jenis
 class ReceiptFormatter {
@@ -319,7 +320,8 @@ class ReceiptFormatter {
 
     // Order header - compact format
     final orderNum = orderId.length > 18 ? orderId.substring(0, 18) : orderId;
-    final timeStr = orderTime.toString().substring(0, 16); // YYYY-MM-DD HH:MM
+    final utc7Time = orderTime.add(const Duration(hours: 7));
+    final timeStr = DateFormat('dd/MM/yyyy HH:mm').format(utc7Time);
 
     buffer.writeln(_formatLeftRight('Order', orderNum, width: 42));
     buffer.writeln(_formatLeftRight('Waktu', timeStr, width: 42));
@@ -536,7 +538,8 @@ class ReceiptFormatter {
     buffer.writeln(
       _formatLeftRight(
         'Waktu',
-        paymentTime.toString().substring(0, 16),
+        DateFormat('dd/MM/yyyy HH:mm')
+            .format(paymentTime.add(const Duration(hours: 7))),
         width: 42,
       ),
     );
@@ -710,7 +713,10 @@ class ReceiptFormatter {
     buffer.writeln('  PESANAN DAPUR - $categoryName');
     buffer.writeln('================================');
     buffer.writeln('No Order  : $orderId');
-    buffer.writeln('Waktu     : ${orderTime.toString().substring(0, 19)}');
+    final utc7KitchenTime = orderTime.add(const Duration(hours: 7));
+    final kitchenTimeStr = DateFormat('dd/MM/yyyy HH:mm:ss')
+        .format(utc7KitchenTime);
+    buffer.writeln('Waktu     : $kitchenTimeStr');
 
     if (tableNumber != null && tableNumber.isNotEmpty) {
       buffer.writeln('Meja      : $tableNumber');

@@ -378,7 +378,7 @@ class _OrdersPageState extends State<OrdersPage> {
 
           receiptText = ReceiptFormatter.formatPaymentReceipt(
             orderId: orderNumber,
-            paymentTime: DateTime.now(),
+            paymentTime: DateTime.parse(orderDetail.createdAt),
             totalAmount: orderDetail.totalAmount.toDouble(),
             paymentMethod: method.label,
             storeName: storeName,
@@ -1251,6 +1251,8 @@ class _OrdersPageState extends State<OrdersPage> {
       final orderData = {
         'order_number': orderDetail['order_number'] ?? orderId,
         'table_number': orderDetail['table_number']?.toString() ?? 'N/A',
+        'created_at':
+            orderDetail['created_at'] ?? DateTime.now().toIso8601String(),
         'items': items.map((item) {
           final catName = (item['category_name'] ?? '').toString().trim();
           final productName =
@@ -2093,6 +2095,127 @@ class _OrdersPageState extends State<OrdersPage> {
         '✅ [CHECKER] Target printer found: ${targetPrinter.name} (${targetPrinter.ip}:${targetPrinter.port})',
       );
 
+      // Show dialog to select print count (1x, 2x, 3x)
+      if (!mounted) return;
+
+      int selectedPrintCount = 1;
+      final printOptions = [1, 2, 3];
+
+      final result = await showDialog<int>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, setDialogState) => AlertDialog(
+            title: const Text('Konfirmasi Print Checker'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Berapa kali cetak checker?',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.blue.shade50,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.blue.shade200),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Order: ${orderData['order_number']}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.grey[700],
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Meja: ${orderData['table_number']}',
+                        style: TextStyle(fontSize: 12, color: Colors.grey[700]),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Total Items: ${(orderData['items'] as List?)?.length ?? 0}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.blue[700],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: printOptions.map((count) {
+                    final isSelected = selectedPrintCount == count;
+                    return GestureDetector(
+                      onTap: () =>
+                          setDialogState(() => selectedPrintCount = count),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isSelected
+                              ? Colors.blue
+                              : Colors.grey.shade100,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: isSelected
+                                ? Colors.blue
+                                : Colors.grey.shade300,
+                            width: isSelected ? 2 : 1,
+                          ),
+                        ),
+                        child: Text(
+                          '${count}x',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: isSelected ? Colors.white : Colors.black87,
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Batal'),
+              ),
+              ElevatedButton(
+                onPressed: () =>
+                    Navigator.pop(dialogContext, selectedPrintCount),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.green,
+                  foregroundColor: Colors.white,
+                ),
+                child: const Text('OK - Print'),
+              ),
+            ],
+          ),
+        ),
+      );
+
+      if (result == null) {
+        debugPrint('📋 [CHECKER] User cancelled print');
+        return;
+      }
+
+      selectedPrintCount = result;
+
       // Format checker menggunakan CheckerFormatter
       final items = (orderData['items'] as List?) ?? [];
       debugPrint('📋 [CHECKER] Total items in order: ${items.length}');
@@ -2110,64 +2233,81 @@ class _OrdersPageState extends State<OrdersPage> {
         };
       }).toList();
 
-      debugPrint(
-        '📋 [CHECKER FORMAT] Formatting checker summary with Mandarin support...',
-      );
-      final checkerText = CheckerFormatter.formatCheckerSummaryWithMandarin(
-        orderNumber: orderData['order_number'] ?? orderId,
-        tableNumber: orderData['table_number']?.toString() ?? 'N/A',
-        items: itemList,
-      );
+      int successCount = 0;
 
-      debugPrint(
-        '📋 [CHECKER TEXT] Generated text length: ${checkerText.length} chars',
-      );
-      debugPrint('📋 [CHECKER TEXT PREVIEW]:\n$checkerText\n[END PREVIEW]');
-
-      // Convert checker text to image (support Mandarin)
-      debugPrint('📄 Converting checker to image...');
-      final imageData = await ImagePrinterService.convertCheckerToImage(
-        checkerText: checkerText,
-        paperWidthMm: double.parse(targetPrinter.paperWidth),
-        dpiScale: 1.5,
-      );
-
-      if (imageData == null) {
+      for (int printCount = 1; printCount <= selectedPrintCount; printCount++) {
         debugPrint(
-          '❌ Failed to convert checker to image, falling back to text print',
+          '📋 [CHECKER FORMAT] Formatting checker summary with Mandarin support (Print $printCount/$selectedPrintCount)...',
         );
-        // Fallback ke text printing
-        final data = _textToPrinterBytes(checkerText);
-        final success = await _sendToKitchenPrinter(targetPrinter, data);
-        if (success) {
+        final checkerText = CheckerFormatter.formatCheckerSummaryWithMandarin(
+          orderNumber: orderData['order_number'] ?? orderId,
+          tableNumber: orderData['table_number']?.toString() ?? 'N/A',
+          items: itemList,
+          orderTime: orderData['created_at'] != null
+              ? DateTime.parse(orderData['created_at'].toString())
+              : DateTime.now(),
+        );
+
+        debugPrint(
+          '📋 [CHECKER TEXT] Generated text length: ${checkerText.length} chars',
+        );
+        debugPrint('📋 [CHECKER TEXT PREVIEW]:\n$checkerText\n[END PREVIEW]');
+
+        // Convert checker text to image (support Mandarin)
+        debugPrint(
+          '📄 Converting checker to image (Print $printCount/$selectedPrintCount)...',
+        );
+        final imageData = await ImagePrinterService.convertCheckerToImage(
+          checkerText: checkerText,
+          paperWidthMm: double.parse(targetPrinter.paperWidth),
+          dpiScale: 1.5,
+        );
+
+        if (imageData == null) {
           debugPrint(
-            '✅ [CHECKER SUCCESS] CHECKER printed ke ${targetPrinter.name} (text fallback)',
+            '❌ Failed to convert checker to image (Print $printCount/$selectedPrintCount), falling back to text print',
+          );
+          // Fallback ke text printing
+          final data = _textToPrinterBytes(checkerText);
+          final success = await _sendToKitchenPrinter(targetPrinter, data);
+          if (success) {
+            successCount++;
+            debugPrint(
+              '✅ [CHECKER SUCCESS] CHECKER printed ke ${targetPrinter.name} (Print $printCount/$selectedPrintCount - text fallback)',
+            );
+          }
+          continue;
+        }
+
+        debugPrint('✅ Checker converted to image (${imageData.length} bytes)');
+
+        // Send image to printer
+        debugPrint(
+          '📋 [CHECKER SEND] Sending image to printer ${targetPrinter.name} (Print $printCount/$selectedPrintCount)...',
+        );
+        final success = await NetworkPrinterService.sendImageToPrinter(
+          printerIp: targetPrinter.ip,
+          printerPort: int.parse(targetPrinter.port),
+          imageData: imageData,
+          cutPaper: true,
+          copies: 1,
+        );
+
+        if (success) {
+          successCount++;
+          debugPrint(
+            '✅ [CHECKER SUCCESS] CHECKER printed ke ${targetPrinter.name} (Print $printCount/$selectedPrintCount)',
+          );
+        } else {
+          debugPrint(
+            '❌ [CHECKER FAILED] Failed to print CHECKER to printer (Print $printCount/$selectedPrintCount)',
           );
         }
-        return;
       }
 
-      debugPrint('✅ Checker converted to image (${imageData.length} bytes)');
-
-      // Send image to printer
       debugPrint(
-        '📋 [CHECKER SEND] Sending image to printer ${targetPrinter.name}...',
+        '🎯 [CHECKER END] Total printed: $successCount/$selectedPrintCount times',
       );
-      final success = await NetworkPrinterService.sendImageToPrinter(
-        printerIp: targetPrinter.ip,
-        printerPort: int.parse(targetPrinter.port),
-        imageData: imageData,
-        cutPaper: true,
-        copies: 1,
-      );
-
-      if (success) {
-        debugPrint(
-          '✅ [CHECKER SUCCESS] CHECKER printed ke ${targetPrinter.name} (1x saja)',
-        );
-      } else {
-        debugPrint('❌ [CHECKER FAILED] Failed to print CHECKER to printer');
-      }
     } catch (e) {
       debugPrint('❌ [CHECKER ERROR] Error in checker printing: $e');
       debugPrint('❌ [CHECKER ERROR] Stack trace: ${StackTrace.current}');
@@ -2272,6 +2412,19 @@ class _OrdersPageState extends State<OrdersPage> {
           );
 
           try {
+            // Parse createdAt dari orderData
+            DateTime orderTime = DateTime.now();
+            if (orderData['created_at'] != null &&
+                orderData['created_at'].toString().isNotEmpty) {
+              try {
+                orderTime = DateTime.parse(orderData['created_at'].toString());
+              } catch (e) {
+                debugPrint(
+                  '⚠️ [CHECKER] Failed to parse created_at: ${e.toString()}',
+                );
+              }
+            }
+
             // Format checker untuk item ini menggunakan CheckerFormatter dengan Mandarin
             debugPrint(
               '🍳 [KITCHEN FORMAT] Formatting item checker with Mandarin...',
@@ -2284,6 +2437,7 @@ class _OrdersPageState extends State<OrdersPage> {
                   categoryName: categoryName,
                   productName: productName,
                   quantity: qty,
+                  orderTime: orderTime,
                   variants: item['variants'],
                   notes: notes,
                 );

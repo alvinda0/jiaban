@@ -866,6 +866,9 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
           orderNumber: widget.orderId,
           tableNumber: tableNumber,
           items: itemList,
+          orderTime: _orderDetail?.createdAt != null
+              ? DateTime.parse(_orderDetail!.createdAt)
+              : DateTime.now(),
           isAddedItems: true,
         );
 
@@ -1005,6 +1008,18 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
             }
           }
 
+          // Parse createdAt dari _orderDetail
+          DateTime orderTime = DateTime.now();
+          if (_orderDetail != null && _orderDetail!.createdAt.isNotEmpty) {
+            try {
+              orderTime = DateTime.parse(_orderDetail!.createdAt);
+            } catch (e) {
+              debugPrint(
+                '⚠️ [CHECKER] Failed to parse createdAt: ${e.toString()}',
+              );
+            }
+          }
+
           final checkerReceipt = CheckerFormatter.formatItemCheckerWithMandarin(
             orderNumber: widget.orderId,
             tableNumber: tableNumber,
@@ -1012,6 +1027,7 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
             categoryName: categoryName,
             productName: productName,
             quantity: qty,
+            orderTime: orderTime,
             variants: itemVariants ?? item.variantNames,
             notes: notes.isNotEmpty ? notes : null,
             isAddedItems: true,
