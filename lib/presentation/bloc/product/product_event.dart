@@ -9,12 +9,13 @@ abstract class ProductEvent extends Equatable {
 
 class LoadProducts extends ProductEvent {
   final int page;
+  final int limit;
   final String? search;
 
-  const LoadProducts({this.page = 1, this.search});
+  const LoadProducts({this.page = 1, this.limit = 10, this.search});
 
   @override
-  List<Object?> get props => [page, search];
+  List<Object?> get props => [page, limit, search];
 }
 
 class CreateProduct extends ProductEvent {

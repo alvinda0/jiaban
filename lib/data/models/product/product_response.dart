@@ -2,11 +2,13 @@ class ProductResponse {
   final bool success;
   final String message;
   final List<Product> data;
+  final PaginationMetadata? pagination;
 
   ProductResponse({
     required this.success,
     required this.message,
     required this.data,
+    this.pagination,
   });
 
   factory ProductResponse.fromJson(Map<String, dynamic> json) {
@@ -16,6 +18,32 @@ class ProductResponse {
       data: json['data'] != null
           ? (json['data'] as List).map((e) => Product.fromJson(e)).toList()
           : [],
+      pagination: json['pagination'] != null
+          ? PaginationMetadata.fromJson(json['pagination'])
+          : null,
+    );
+  }
+}
+
+class PaginationMetadata {
+  final int page;
+  final int limit;
+  final int total;
+  final int totalPages;
+
+  PaginationMetadata({
+    required this.page,
+    required this.limit,
+    required this.total,
+    required this.totalPages,
+  });
+
+  factory PaginationMetadata.fromJson(Map<String, dynamic> json) {
+    return PaginationMetadata(
+      page: json['page'] ?? 1,
+      limit: json['limit'] ?? 25,
+      total: json['total'] ?? 0,
+      totalPages: json['totalPages'] ?? 0,
     );
   }
 }

@@ -2333,8 +2333,9 @@ class _OrdersPageState extends State<OrdersPage> {
         return;
       }
 
+      final itemsList = (orderData['items'] as List);
       debugPrint(
-        '🍳 [KITCHEN ITEMS] Total items to process: ${(orderData['items'] as List).length}',
+        '🍳 [KITCHEN ITEMS] Total items to process: ${itemsList.length}',
       );
 
       // Get semua printer yang aktif di device ini
@@ -2358,32 +2359,40 @@ class _OrdersPageState extends State<OrdersPage> {
       for (var printer in availablePrinters) {
         debugPrint('   📱 - Name: ${printer.name}');
         debugPrint('   📱 - IP: ${printer.ip}:${printer.port}');
-        debugPrint('   📱 - Category: ${printer.categoryName}');
+        debugPrint('   📱 - Category: "${printer.categoryName}"');
         debugPrint('   📱 - Enabled: ${printer.isEnabled}');
       }
 
       // Print setiap item yang match dengan kategori printer yang tersedia
       int totalPrinted = 0;
       int totalSkipped = 0;
+      int itemIndex = 0;
 
-      for (var item in orderData['items'] as List) {
-        final categoryName = (item['category_name'] ?? 'Uncategorized')
-            .toString()
-            .trim();
+      for (var item in itemsList) {
+        itemIndex++;
+
+        // ⚠️ PENTING: Normalize kategori dengan ketat
+        final rawCategoryName = (item['category_name'] ?? 'Uncategorized')
+            .toString();
+        final categoryName = _normalizeCategoryName(rawCategoryName);
+
         final productName = item['product_name'] ?? 'Unknown';
         final qty = item['qty'] ?? 0;
         final notes = item['notes'];
 
         debugPrint(
-          '🍳 [KITCHEN MATCH] Matching item: $qty x $productName (Category: "$categoryName")',
+          '🍳 [KITCHEN ITEM $itemIndex/$itemsList.length] Processing: $qty x $productName',
+        );
+        debugPrint(
+          '🍳 [KITCHEN ITEM $itemIndex] Raw category: "$rawCategoryName" → Normalized: "$categoryName"',
         );
 
-        if (categoryName == 'Uncategorized' || categoryName.isEmpty) {
+        if (categoryName == 'uncategorized' || categoryName.isEmpty) {
           debugPrint(
-            '⚠️ [KITCHEN SKIP] Category is uncategorized/empty - skipping this item',
+            '⚠️ [KITCHEN SKIP $itemIndex] Category is uncategorized/empty - skipping',
           );
           debugPrint(
-            '⚠️ [KITCHEN SKIP] Backend must return category_name in order items',
+            '⚠️ [KITCHEN SKIP $itemIndex] Backend must return valid category_name',
           );
           totalSkipped++;
           continue;
@@ -2392,23 +2401,29 @@ class _OrdersPageState extends State<OrdersPage> {
         // Check apakah device punya printer untuk kategori ini
         PrinterConfig? matchingPrinter;
         try {
+          // Normalize printer category juga untuk fair comparison
           matchingPrinter = availablePrinters.firstWhere(
             (p) =>
-                (p.categoryName?.toLowerCase() == categoryName.toLowerCase() ||
-                _getCategoryIdByName(p.categoryName ?? '') ==
-                    _getCategoryIdByName(categoryName)),
+                _normalizeCategoryName(p.categoryName ?? '')
+                    .compareTo(categoryName) ==
+                0,
           );
         } catch (e) {
           matchingPrinter = null;
+          debugPrint(
+            '📋 [KITCHEN ITEM $itemIndex] No exact match found, checking available printers:',
+          );
+          for (var p in availablePrinters) {
+            final pCat = _normalizeCategoryName(p.categoryName ?? '');
+            debugPrint(
+              '   - Printer "${p.name}": "$pCat" (original: "${p.categoryName}")',
+            );
+          }
         }
 
         if (matchingPrinter != null) {
-          totalPrinted++;
           debugPrint(
-            '✅ [KITCHEN MATCH] FOUND matching printer: ${matchingPrinter.name}',
-          );
-          debugPrint(
-            '🍳 [KITCHEN ITEM] Item $totalPrinted: $qty x $productName → ${matchingPrinter.name}',
+            '✅ [KITCHEN ITEM $itemIndex] MATCHED printer: "${matchingPrinter.name}"',
           );
 
           try {
@@ -2420,20 +2435,20 @@ class _OrdersPageState extends State<OrdersPage> {
                 orderTime = DateTime.parse(orderData['created_at'].toString());
               } catch (e) {
                 debugPrint(
-                  '⚠️ [CHECKER] Failed to parse created_at: ${e.toString()}',
+                  '⚠️ [KITCHEN ITEM $itemIndex] Failed to parse created_at: $e',
                 );
               }
             }
 
-            // Format checker untuk item ini menggunakan CheckerFormatter dengan Mandarin
+            // Format checker untuk item ini
             debugPrint(
-              '🍳 [KITCHEN FORMAT] Formatting item checker with Mandarin...',
+              '🍳 [KITCHEN ITEM $itemIndex] Formatting item checker...',
             );
             final checkerReceipt =
                 CheckerFormatter.formatItemCheckerWithMandarin(
                   orderNumber: orderData['order_number'] ?? orderId,
                   tableNumber: orderData['table_number']?.toString() ?? 'N/A',
-                  itemNumber: totalPrinted,
+                  itemNumber: itemIndex,
                   categoryName: categoryName,
                   productName: productName,
                   quantity: qty,
@@ -2443,91 +2458,91 @@ class _OrdersPageState extends State<OrdersPage> {
                 );
 
             debugPrint(
-              '🍳 [KITCHEN FORMAT] Generated text length: ${checkerReceipt.length} chars',
-            );
-            debugPrint(
-              '🍳 [KITCHEN FORMAT PREVIEW]:\n$checkerReceipt\n[END PREVIEW]',
+              '🍳 [KITCHEN ITEM $itemIndex] Text length: ${checkerReceipt.length} chars',
             );
 
             // Convert to image (support Mandarin)
-            debugPrint('📄 Converting kitchen item to image...');
+            debugPrint('📄 [KITCHEN ITEM $itemIndex] Converting to image...');
             final imageData = await ImagePrinterService.convertCheckerToImage(
               checkerText: checkerReceipt,
               paperWidthMm: double.parse(matchingPrinter.paperWidth),
               dpiScale: 1.5,
             );
 
+            bool success = false;
+
             if (imageData == null) {
-              debugPrint('❌ Failed to convert to image, falling back to text');
-              // Fallback ke text printing
-              final data = _textToPrinterBytes(checkerReceipt);
-              final success = await _sendToKitchenPrinter(
-                matchingPrinter,
-                data,
-              );
-              if (success) {
-                debugPrint(
-                  '✅ [KITCHEN SUCCESS] Item $totalPrinted printed (text fallback)',
-                );
-              }
-              continue;
-            }
-
-            debugPrint(
-              '✅ Kitchen item converted to image (${imageData.length} bytes)',
-            );
-
-            debugPrint(
-              '🍳 [KITCHEN SEND] Sending image to printer: ${matchingPrinter.name} (${matchingPrinter.ip}:${matchingPrinter.port})',
-            );
-            final success = await NetworkPrinterService.sendImageToPrinter(
-              printerIp: matchingPrinter.ip,
-              printerPort: int.parse(matchingPrinter.port),
-              imageData: imageData,
-              cutPaper: true,
-              copies: 1,
-            );
-
-            if (success) {
               debugPrint(
-                '✅ [KITCHEN SUCCESS] Item $totalPrinted printed successfully',
+                '⚠️ [KITCHEN ITEM $itemIndex] Image conversion failed, trying text fallback',
               );
+              final data = _textToPrinterBytes(checkerReceipt);
+              success = await _sendToKitchenPrinter(matchingPrinter, data);
             } else {
               debugPrint(
-                '❌ [KITCHEN FAILED] Failed to print item $totalPrinted to ${matchingPrinter.name}',
+                '✅ [KITCHEN ITEM $itemIndex] Image ready (${imageData.length} bytes)',
+              );
+              debugPrint(
+                '🍳 [KITCHEN ITEM $itemIndex] Sending to ${matchingPrinter.name}...',
+              );
+              success = await NetworkPrinterService.sendImageToPrinter(
+                printerIp: matchingPrinter.ip,
+                printerPort: int.parse(matchingPrinter.port),
+                imageData: imageData,
+                cutPaper: true,
+                copies: 1,
               );
             }
+
+            if (success) {
+              totalPrinted++;
+              debugPrint(
+                '✅ [KITCHEN ITEM $itemIndex] SUCCESS - Total printed: $totalPrinted',
+              );
+
+              // Add delay antar print (avoid overwhelming printer)
+              await Future.delayed(const Duration(milliseconds: 200));
+            } else {
+              totalSkipped++;
+              debugPrint('❌ [KITCHEN ITEM $itemIndex] FAILED to print');
+            }
           } catch (e) {
-            debugPrint('❌ [KITCHEN ITEM ERROR] Error printing item: $e');
+            totalSkipped++;
+            debugPrint('❌ [KITCHEN ITEM $itemIndex] ERROR: $e');
             debugPrint(
-              '❌ [KITCHEN ITEM ERROR] Stack trace: ${StackTrace.current}',
+              '❌ [KITCHEN ITEM $itemIndex] Stack: ${StackTrace.current}',
             );
           }
         } else {
           totalSkipped++;
           debugPrint(
-            '⏭️ [KITCHEN SKIP] No matching printer for category: $categoryName',
-          );
-          debugPrint(
-            '⏭️ [KITCHEN SKIP] Available categories: ${availablePrinters.map((p) => p.categoryName).toList()}',
+            '⏭️ [KITCHEN ITEM $itemIndex] SKIPPED - No printer for category: "$categoryName"',
           );
         }
       }
 
       debugPrint(
-        '🎯 [KITCHEN END] Total printed: $totalPrinted items, Skipped: $totalSkipped items',
+        '🎯 [KITCHEN END] ============================================',
+      );
+      debugPrint('🎯 [KITCHEN END] Summary:');
+      debugPrint('🎯 [KITCHEN END] Total items:    ${itemsList.length}');
+      debugPrint('🎯 [KITCHEN END] Printed:       $totalPrinted ✅');
+      debugPrint('🎯 [KITCHEN END] Skipped:       $totalSkipped ⏭️');
+      debugPrint(
+        '🎯 [KITCHEN END] ============================================',
       );
     } catch (e) {
-      debugPrint('❌ [KITCHEN ERROR] Error in kitchen printing: $e');
-      debugPrint('❌ [KITCHEN ERROR] Stack trace: ${StackTrace.current}');
+      debugPrint('❌ [KITCHEN ERROR] Fatal error: $e');
+      debugPrint('❌ [KITCHEN ERROR] Stack: ${StackTrace.current}');
     }
   }
 
-  /// Get category ID dari category name
-  String _getCategoryIdByName(String categoryName) {
-    final id = categoryName.toLowerCase();
-    debugPrint('🔄 [CATEGORY MAP] Mapping: "$categoryName" → "$id"');
-    return id;
+  /// Normalize category name untuk matching yang lebih akurat
+  String _normalizeCategoryName(String categoryName) {
+    return categoryName
+        .toLowerCase()
+        .trim()
+        .replaceAll(RegExp(r'\s+'), ' ') // Multiple spaces → single space
+        .replaceAll(RegExp(r'[^\w\s]'), ''); // Remove special chars
   }
 
   /// Send data ke kitchen printer via socket

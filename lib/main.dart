@@ -146,7 +146,7 @@ class _MyAppState extends State<MyApp> {
             BlocProvider(create: (context) => CategoryBloc(categoryRepository)),
             BlocProvider(create: (context) => TaxBloc(taxRepository)),
             BlocProvider(
-              create: (context) => StockProductBloc(stockProductRepository),
+              create: (context) => StockProductBloc(productRepository),
             ),
           ],
           child: MaterialApp(

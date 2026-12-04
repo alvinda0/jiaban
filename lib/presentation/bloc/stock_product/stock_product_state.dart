@@ -1,24 +1,75 @@
-import '../../../data/models/stock/stock_product_model.dart';
-import '../../../data/models/stock/stock_product_response.dart';
+import 'package:equatable/equatable.dart';
 
-abstract class StockProductState {}
+import '../../../data/models/product/product_response.dart';
 
-class StockProductInitial extends StockProductState {}
+abstract class StockProductState extends Equatable {
+  const StockProductState();
 
-class StockProductLoading extends StockProductState {}
+  @override
+  List<Object?> get props => [];
+}
+
+class StockProductInitial extends StockProductState {
+  const StockProductInitial();
+}
+
+class StockProductLoading extends StockProductState {
+  const StockProductLoading();
+}
 
 class StockProductLoaded extends StockProductState {
-  final List<StockProductModel> products;
-  final StockProductMetadata metadata;
+  final List<Product> products;
+  final PaginationMetadata? pagination;
 
-  StockProductLoaded({
-    required this.products,
-    required this.metadata,
-  });
+  const StockProductLoaded({required this.products, this.pagination});
+
+  // Create updated state with optimistically updated product
+  StockProductLoaded updateProduct(
+    String productId,
+    Map<String, dynamic> data,
+  ) {
+    final updatedProducts = products.map((p) {
+      if (p.id == productId) {
+        return Product(
+          id: p.id,
+          storeId: p.storeId,
+          categoryId: p.categoryId,
+          sku: p.sku,
+          name: p.name,
+          description: p.description,
+          imageUrl: p.imageUrl,
+          price: p.price,
+          costPrice: p.costPrice,
+          trackStock: data['track_stock'] ?? p.trackStock,
+          stockQty: data['stock_qty'] ?? p.stockQty,
+          minStock: data['min_stock'] ?? p.minStock,
+          isAvailable: p.isAvailable,
+          isActive: p.isActive,
+          sortOrder: p.sortOrder,
+          createdAt: p.createdAt,
+          updatedAt: p.updatedAt,
+          categoryName: p.categoryName,
+          variants: p.variants,
+        );
+      }
+      return p;
+    }).toList();
+
+    return StockProductLoaded(
+      products: updatedProducts,
+      pagination: pagination,
+    );
+  }
+
+  @override
+  List<Object?> get props => [products, pagination];
 }
 
 class StockProductError extends StockProductState {
   final String message;
 
-  StockProductError(this.message);
+  const StockProductError(this.message);
+
+  @override
+  List<Object?> get props => [message];
 }

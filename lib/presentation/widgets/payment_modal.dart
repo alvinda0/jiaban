@@ -46,6 +46,8 @@ const kPaymentMethods = [
     Icons.card_giftcard,
     isFree: true,
   ),
+  PaymentMethod('tranfer', 'Transfer', Icons.delivery_dining),
+  PaymentMethod('ovo', 'OVO', Icons.delivery_dining),
   PaymentMethod('gofood', 'GoFood', Icons.delivery_dining),
   PaymentMethod('grabfood', 'GrabFood', Icons.delivery_dining),
   PaymentMethod('shopeefood', 'ShopeeFood', Icons.delivery_dining),

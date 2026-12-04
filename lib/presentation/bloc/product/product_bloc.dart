@@ -1,6 +1,8 @@
 import 'dart:convert';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter/foundation.dart';
+
 import '../../../data/repositories/product_repository.dart';
 import '../../../core/services/cache_service.dart';
 import '../../../data/models/product/product_response.dart';
@@ -11,13 +13,17 @@ class ProductBloc extends Bloc<ProductEvent, ProductState> {
   final ProductRepository _productRepository;
   final CacheService _cacheService;
 
-  ProductBloc(this._productRepository, this._cacheService) : super(ProductInitial()) {
+  ProductBloc(this._productRepository, this._cacheService)
+    : super(ProductInitial()) {
     on<LoadProducts>(_onLoadProducts);
     on<CreateProduct>(_onCreateProduct);
     on<UpdateProduct>(_onUpdateProduct);
   }
 
-  Future<void> _onLoadProducts(LoadProducts event, Emitter<ProductState> emit) async {
+  Future<void> _onLoadProducts(
+    LoadProducts event,
+    Emitter<ProductState> emit,
+  ) async {
     emit(ProductLoading());
     try {
       // Try cache first
@@ -29,18 +35,20 @@ class ProductBloc extends Bloc<ProductEvent, ProductState> {
           return _productFromJson(item as Map<String, dynamic>);
         }).toList();
         emit(ProductLoaded(products));
-        
+
         // Background refresh if online
         _refreshProductsInBackground(emit);
         return;
       }
-      
+
       // No cache - fetch from server
       debugPrint('📡 No cache found, fetching from API...');
       final response = await _productRepository.getProducts(
+        page: event.page,
+        limit: event.limit,
         search: event.search,
       );
-      
+
       // Convert Product objects to JSON-serializable format
       final productsJson = response.data.map((product) {
         return {
@@ -90,16 +98,18 @@ class ProductBloc extends Bloc<ProductEvent, ProductState> {
           }).toList(),
         };
       }).toList();
-      
+
       // Cache the result as JSON string
       await _cacheService.cacheProducts(jsonEncode(productsJson));
-      
+
       emit(ProductLoaded(response.data));
     } catch (e) {
       debugPrint('❌ Error loading products: $e');
-      
+
       // Fallback to cache if available (even if stale)
-      final cachedFallback = await _cacheService.getCachedProducts(maxAge: Duration(days: 30));
+      final cachedFallback = await _cacheService.getCachedProducts(
+        maxAge: Duration(days: 30),
+      );
       if (cachedFallback != null) {
         debugPrint('⚠️ Using stale cached products as fallback');
         final cachedList = jsonDecode(cachedFallback) as List;
@@ -118,7 +128,7 @@ class ProductBloc extends Bloc<ProductEvent, ProductState> {
     Future.delayed(const Duration(seconds: 1), () async {
       try {
         final response = await _productRepository.getProducts();
-        
+
         // Convert to JSON-serializable format
         final productsJson = response.data.map((product) {
           return {
@@ -168,7 +178,7 @@ class ProductBloc extends Bloc<ProductEvent, ProductState> {
             }).toList(),
           };
         }).toList();
-        
+
         await _cacheService.cacheProducts(jsonEncode(productsJson));
         emit(ProductLoaded(response.data));
         debugPrint('✅ Background refresh completed');
@@ -232,20 +242,33 @@ class ProductBloc extends Bloc<ProductEvent, ProductState> {
     );
   }
 
-  Future<void> _onCreateProduct(CreateProduct event, Emitter<ProductState> emit) async {
+  Future<void> _onCreateProduct(
+    CreateProduct event,
+    Emitter<ProductState> emit,
+  ) async {
     emit(ProductCreating());
     try {
-      await _productRepository.createProduct(event.productData, event.imagePath);
+      await _productRepository.createProduct(
+        event.productData,
+        event.imagePath,
+      );
       emit(ProductCreated());
     } catch (e) {
       emit(ProductCreateError(e.toString()));
     }
   }
 
-  Future<void> _onUpdateProduct(UpdateProduct event, Emitter<ProductState> emit) async {
+  Future<void> _onUpdateProduct(
+    UpdateProduct event,
+    Emitter<ProductState> emit,
+  ) async {
     emit(ProductCreating());
     try {
-      await _productRepository.updateProduct(event.id, event.productData, event.imagePath);
+      await _productRepository.updateProduct(
+        event.id,
+        event.productData,
+        event.imagePath,
+      );
       emit(ProductCreated());
     } catch (e) {
       emit(ProductCreateError(e.toString()));
