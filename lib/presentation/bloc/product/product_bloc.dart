@@ -26,23 +26,25 @@ class ProductBloc extends Bloc<ProductEvent, ProductState> {
   ) async {
     emit(ProductLoading());
     try {
-      // Try cache first
-      final cached = await _cacheService.getCachedProducts();
-      if (cached != null) {
-        debugPrint('✅ Using cached products (instant load)');
-        final cachedList = jsonDecode(cached) as List;
-        final products = cachedList.map((item) {
-          return _productFromJson(item as Map<String, dynamic>);
-        }).toList();
-        emit(ProductLoaded(products));
+      // Try cache first ONLY if no search/filter is applied
+      if (event.search == null) {
+        final cached = await _cacheService.getCachedProducts();
+        if (cached != null) {
+          debugPrint('✅ Using cached products (instant load)');
+          final cachedList = jsonDecode(cached) as List;
+          final products = cachedList.map((item) {
+            return _productFromJson(item as Map<String, dynamic>);
+          }).toList();
+          emit(ProductLoaded(products));
 
-        // Background refresh if online
-        _refreshProductsInBackground(emit);
-        return;
+          // Background refresh if online
+          _refreshProductsInBackground(emit);
+          return;
+        }
       }
 
-      // No cache - fetch from server
-      debugPrint('📡 No cache found, fetching from API...');
+      // No cache or search applied - fetch from server
+      debugPrint('📡 Fetching from API (search: ${event.search})...');
       final response = await _productRepository.getProducts(
         page: event.page,
         limit: event.limit,

@@ -103,6 +103,25 @@ class _ProductsSectionState extends State<ProductsSection> {
                           locale,
                         ),
                         prefixIcon: const Icon(Icons.search),
+                        suffixIcon: _searchController.text.isNotEmpty
+                            ? IconButton(
+                                icon: const Icon(Icons.clear),
+                                onPressed: () async {
+                                  _searchController.clear();
+                                  if (mounted) {
+                                    // Clear cache sebelum load default products
+                                    final cacheService = context
+                                        .read<CacheService>();
+                                    await cacheService.clear('products_cache');
+
+                                    context.read<ProductBloc>().add(
+                                      const LoadProducts(),
+                                    );
+                                  }
+                                  setState(() {});
+                                },
+                              )
+                            : null,
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(8),
                         ),
@@ -112,6 +131,7 @@ class _ProductsSectionState extends State<ProductsSection> {
                         ),
                       ),
                       onChanged: (value) {
+                        setState(() {});
                         _searchDebounce?.cancel();
                         _searchDebounce = Timer(
                           const Duration(milliseconds: 300),
