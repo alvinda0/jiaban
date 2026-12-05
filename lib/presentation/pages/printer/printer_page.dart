@@ -233,41 +233,85 @@ class _PrinterPageState extends State<PrinterPage> {
         parsedPort = 9100;
       }
 
-      final List<int> portsToTry = [parsedPort, 9100, 515, 631, 5353];
+      // Try multiple ports: start with provided, then try common printer ports
+      final List<int> portsToTry = [
+        parsedPort,
+        9100, // Most common thermal printer port
+        515, // LPR (Line Printer Remote)
+        631, // IPP (Internet Printing Protocol)
+        80, // HTTP
+        8080, // HTTP alternative
+        9000, // Alternative thermal printer port
+      ];
 
       bool printed = false;
       String lastError = '';
+      int successPort = 0;
 
       for (final tryPort in portsToTry) {
+        Socket? socket;
         try {
-          debugPrint('Trying to connect to $ip:$tryPort');
+          debugPrint('🧪 Trying to connect to $ip:$tryPort');
 
-          final socket = await Socket.connect(
+          socket = await Socket.connect(
             ip,
             tryPort,
-            timeout: const Duration(milliseconds: 1500),
+            timeout: const Duration(milliseconds: 2000),
           );
 
-          final List<int> escPos = [];
-          escPos.addAll([0x1B, 0x40]); // ESC @
-          escPos.addAll([0x1B, 0x61, 0x01]); // ESC a 1
+          // ✅ PLAIN TEXT ONLY - No ESC/POS commands (this printer doesn't support them)
+          final bytes = <int>[];
 
-          final text = 'TEST PRINT\n${DateTime.now()}\n\n';
-          escPos.addAll(text.codeUnits);
+          // Print text with CR+LF (some printers require carriage return)
+          final now = DateTime.now().toString().split('.')[0];
+          final text = 'TEST PRINT\r\n$now\r\n';
+          bytes.addAll(text.codeUnits);
 
-          escPos.addAll([0x0A, 0x0A, 0x0A]);
-          escPos.addAll([0x1D, 0x56, 0x00]); // GS V 0
+          // Add extra line feeds (CR+LF) for spacing
+          for (int i = 0; i < 10; i++) {
+            bytes.add(0x0D); // CR
+            bytes.add(0x0A); // LF
+          }
 
-          socket.add(escPos);
+          // Add form feed to trigger actual print
+          bytes.add(0x0C); // FF (Form Feed) - tells printer to output buffer
+
+          // Add more line feeds after form feed
+          for (int i = 0; i < 5; i++) {
+            bytes.add(0x0D); // CR
+            bytes.add(0x0A); // LF
+          }
+
+          // Add paper cut command
+          bytes.addAll([0x1D, 0x56, 0x00]); // GS V 0 - full cut
+
+          debugPrint(
+            '📤 Sending ${bytes.length} bytes to port $tryPort (CR+LF + Form Feed + Cut)...',
+          );
+          debugPrint(
+            '📤 Content: TEST PRINT + timestamp + 10x CR+LF + FF + 5x CR+LF + CUT',
+          );
+          socket.add(bytes);
           await socket.flush();
-          await socket.close();
 
-          debugPrint('Successfully connected and sent to $ip:$tryPort');
+          // Wait for printer to process
+          await Future.delayed(const Duration(milliseconds: 1000));
+
+          // Try to close properly
+          try {
+            await socket.close();
+          } catch (_) {}
+
+          debugPrint('✅ Successfully connected and sent to $ip:$tryPort');
           printed = true;
+          successPort = tryPort;
           break;
         } catch (e) {
           lastError = e.toString();
-          debugPrint('Port $tryPort failed: $lastError');
+          debugPrint('❌ Port $tryPort failed: $lastError');
+          try {
+            socket?.destroy();
+          } catch (_) {}
           continue;
         }
       }
@@ -275,18 +319,25 @@ class _PrinterPageState extends State<PrinterPage> {
       if (mounted) {
         if (printed) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Test print berhasil dikirim!'),
+            SnackBar(
+              content: Text(
+                '✅ Test print berhasil dikirim ke port $successPort!\n'
+                'Gunakan port ini untuk printer Anda.',
+              ),
               backgroundColor: Colors.green,
+              duration: const Duration(seconds: 3),
             ),
           );
         } else {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(
-                'Printer tidak respond. Pastikan printer ON dan IP benar. Error: $lastError',
+                '❌ Printer tidak respond di ports manapun.\n'
+                'Pastikan printer ON dan IP benar.\n'
+                'Last error: $lastError',
               ),
               backgroundColor: Colors.red,
+              duration: const Duration(seconds: 4),
             ),
           );
         }
@@ -724,14 +775,16 @@ class _PrinterPageState extends State<PrinterPage> {
                                                       CrossAxisAlignment.start,
                                                   children: [
                                                     Text(
-                                                      p['name']!,
+                                                      p['name']?.toString() ??
+                                                          'Printer',
                                                       style: const TextStyle(
                                                         fontWeight:
                                                             FontWeight.bold,
                                                       ),
                                                     ),
                                                     Text(
-                                                      p['ip']!,
+                                                      p['ip']?.toString() ??
+                                                          'Unknown IP',
                                                       style: TextStyle(
                                                         fontSize: 12,
                                                         color: Colors.grey,
@@ -747,10 +800,16 @@ class _PrinterPageState extends State<PrinterPage> {
                                             children: [
                                               Expanded(
                                                 child: OutlinedButton.icon(
-                                                  onPressed: () => _testPrint(
-                                                    p['ip']!,
-                                                    p['port']!,
-                                                  ),
+                                                  onPressed: () {
+                                                    final ip =
+                                                        p['ip'] as String?;
+                                                    final port =
+                                                        p['port'] as String?;
+                                                    if (ip != null &&
+                                                        port != null) {
+                                                      _testPrint(ip, port);
+                                                    }
+                                                  },
                                                   icon: const Icon(
                                                     Icons.print,
                                                     size: 16,

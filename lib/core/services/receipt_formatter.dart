@@ -32,6 +32,20 @@ class ReceiptFormatter {
     return text.replaceAll(chineseRegex, '');
   }
 
+  /// Extract ONLY Chinese/Mandarin characters from text
+  /// Return hanya karakter Mandarin dalam kurung
+  static String extractChineseCharacters(String text) {
+    final chineseRegex = RegExp(
+      r'[\u4E00-\u9FFF]|'
+      r'[\u3040-\u309F]|'
+      r'[\u30A0-\u30FF]|'
+      r'[\uAC00-\uD7AF]',
+    );
+    final matches = chineseRegex.allMatches(text);
+    final mandarin = matches.map((m) => m.group(0)).join();
+    return mandarin.isNotEmpty ? '($mandarin)' : '';
+  }
+
   /// Helper untuk format left-right aligned dengan width untuk 80mm paper
   static String _formatLeftRight(String left, String right, {int width = 42}) {
     if (left.length + right.length >= width) {

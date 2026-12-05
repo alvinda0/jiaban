@@ -23,9 +23,8 @@ class CheckerFormatter {
   static const int extraLargeCharWidth =
       11; // Extra large untuk product name saja
 
-  /// Format item checker untuk 1 item saja (per kitchen print) - dengan Mandarin SUPPORT
-  /// Gunakan ini untuk image printing (checker dan per-item kitchen)
-  /// SUPER SIMPLE: hanya qty + nama + varian aja
+  /// Format item checker - PLAIN TEXT ONLY (no ESC/POS codes)
+  /// Simple format untuk compatibility maksimal dengan thermal printer
   static String formatItemCheckerWithMandarin({
     required String orderNumber,
     required String tableNumber,
@@ -40,77 +39,42 @@ class CheckerFormatter {
   }) {
     final buffer = StringBuffer();
 
-    // JANGAN strip Mandarin - keep productName as is untuk image rendering
-    final displayProductName = productName;
-
     // Convert to UTC+7
     final utc7Time = orderTime.add(const Duration(hours: 7));
     final timeFormat = DateFormat('dd/MM/yyyy HH:mm').format(utc7Time);
 
-    // Header sederhana
-    buffer.writeln(textLargeSize);
-
-    final dashLine = '=' * largeCharWidth; // 21 chars @ 24pt
-    buffer.writeln(_padRight(dashLine, largeCharWidth));
+    // ✅ PLAIN TEXT - no ESC/POS codes
+    buffer.writeln('================================');
+    buffer.writeln('Dapur $categoryName');
+    buffer.writeln('================================');
     buffer.writeln('');
-    final headerLabel = isAddedItems ? 'ADD' : 'NEW';
-    buffer.writeln(
-      _padRight('Dapur $categoryName / $headerLabel', largeCharWidth),
-    );
+    buffer.writeln('Order: $orderNumber');
+    buffer.writeln('Meja: $tableNumber');
+    buffer.writeln('Jam: $timeFormat');
     buffer.writeln('');
-    buffer.writeln(_padRight(dashLine, largeCharWidth));
-    buffer.writeln('');
+    buffer.writeln('--- Item Detail ---');
+    buffer.writeln('$quantity x $productName');
 
-    // Order info - nomor meja dan jam pesan (double size - lebih besar tapi masih fit)
-    buffer.writeln(textDoubleSize);
-    buffer.writeln('Meja : $tableNumber');
-    buffer.writeln('Jam  : $timeFormat');
-    buffer.writeln('');
-
-    // Item detail - wrap product name properly jika terlalu panjang
-    buffer.writeln(textLargeSize);
-
-    final itemLine = '$quantity $displayProductName';
-    final itemLines = _wrapText(itemLine, largeCharWidth - 2);
-    for (final line in itemLines) {
-      buffer.writeln(_padRight(line, largeCharWidth));
-    }
-
-    buffer.writeln(textNormal);
-
-    // Add variants jika ada @ large font
+    // Add variants jika ada
     if (variants != null && variants is List && variants.isNotEmpty) {
-      buffer.writeln('');
-      buffer.writeln(textLargeSize);
       for (var v in variants) {
         if (v is Map) {
           final optionName = v['option_name'] ?? '';
           if (optionName.isNotEmpty) {
-            // Wrap varian text jika terlalu panjang
-            final variantLines = _wrapText(optionName, largeCharWidth - 2);
-            for (final line in variantLines) {
-              buffer.writeln(_padRight(line, largeCharWidth));
-            }
+            buffer.writeln('  + $optionName');
           }
         }
       }
-      buffer.writeln(textNormal);
     }
 
     // Add notes jika ada
     if (notes != null && notes.toString().isNotEmpty) {
       buffer.writeln('');
-      buffer.writeln(textNormal);
-      buffer.writeln(
-        _padRight('catatan : ${notes.toString()}', normalCharWidth),
-      );
+      buffer.writeln('Note: ${notes.toString()}');
     }
 
-    // Footer
     buffer.writeln('');
-    buffer.writeln(textLargeSize);
-    buffer.writeln(_padRight(dashLine, largeCharWidth));
-    buffer.writeln(textNormal);
+    buffer.writeln('================================');
     buffer.writeln('');
 
     return buffer.toString();
@@ -193,6 +157,13 @@ class CheckerFormatter {
         buffer.writeln('$quantity x');
         buffer.writeln(displayProductName);
       }
+
+      // Add Mandarin on separate line in parenthesis
+      final mandarin = ReceiptFormatter.extractChineseCharacters(productName);
+      if (mandarin.isNotEmpty) {
+        buffer.writeln(mandarin);
+      }
+
       buffer.writeln(textNormal);
     } else {
       // PESANAN ADD - juga LARGE FONT
@@ -214,6 +185,13 @@ class CheckerFormatter {
         buffer.writeln('$quantity x');
         buffer.writeln(displayProductName);
       }
+
+      // Add Mandarin on separate line in parenthesis
+      final mandarin = ReceiptFormatter.extractChineseCharacters(productName);
+      if (mandarin.isNotEmpty) {
+        buffer.writeln(mandarin);
+      }
+
       buffer.writeln(textNormal);
     }
 

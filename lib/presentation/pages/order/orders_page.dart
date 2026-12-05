@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
+import 'package:image/image.dart' as img;
 
 import 'dart:io';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'edit_order_page.dart';
 import 'create_order_page.dart';
@@ -48,6 +50,8 @@ class _OrdersPageState extends State<OrdersPage> {
 
   // Track which orders are currently being processed
   final Set<String> _processingOrders = {};
+
+  final Set<String> _printingOrders = {};
 
   // Merge orders functionality
   final Set<String> _selectedOrderIds = {};
@@ -1197,11 +1201,144 @@ class _OrdersPageState extends State<OrdersPage> {
   // Process Order (Update Status to Processing)
   // ---------------------------------------------------------------------------
 
+  /// Track failed items untuk retry later
+  final Map<String, List<Map<String, dynamic>>> _failedItems = {};
+
+  /// Resume printing for failed items in an order
+  Future<void> _resumePrintKitchen(
+    String orderId,
+    Map<String, dynamic> orderData, {
+    bool silent = false,
+  }) async {
+    final failedList = _failedItems[orderId];
+    if (failedList == null || failedList.isEmpty) {
+      if (!silent && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('✅ Tidak ada item yang perlu di-retry'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      }
+      return;
+    }
+
+    if (!silent && mounted) {
+      final shouldResume = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Lanjut Print'),
+          content: Text(
+            'Kertas sudah dipasang?\n\nAkan print ulang ${failedList.length} item yang gagal.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Belum'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Sudah, Lanjut'),
+            ),
+          ],
+        ),
+      );
+      if (shouldResume != true) return;
+    }
+
+    final printerRepo = PrinterRepository();
+    final availablePrinters = await printerRepo.getActiveKitchenPrinters();
+
+    final stillFailed = <Map<String, dynamic>>[];
+    int retryPrinted = 0;
+
+    for (final item in failedList) {
+      final rawCategoryName = (item['category_name'] ?? 'Uncategorized')
+          .toString()
+          .trim();
+      final catLower = rawCategoryName.toLowerCase();
+
+      PrinterConfig? matchingPrinter;
+      for (final p in availablePrinters) {
+        if ((p.categoryName ?? '').toLowerCase().trim() == catLower) {
+          matchingPrinter = p;
+          break;
+        }
+      }
+      if (matchingPrinter == null) {
+        stillFailed.add(item);
+        continue;
+      }
+
+      bool ok = false;
+      try {
+        final checkerReceipt = CheckerFormatter.formatItemCheckerWithMandarin(
+          orderNumber: orderData['order_number'] ?? orderId,
+          tableNumber: orderData['table_number']?.toString() ?? 'N/A',
+          itemNumber: item['item_number'] ?? 0,
+          categoryName: rawCategoryName,
+          productName: item['product_name'] ?? 'Unknown',
+          quantity: item['qty'] ?? 0,
+          orderTime: orderData['created_at'] != null
+              ? DateTime.tryParse(orderData['created_at'].toString()) ??
+                    DateTime.now()
+              : DateTime.now(),
+          variants: item['variants'],
+          notes: item['notes'],
+        );
+
+        final imageData = await ImagePrinterService.convertCheckerToImage(
+          checkerText: checkerReceipt,
+          paperWidthMm: double.parse(matchingPrinter.paperWidth),
+          dpiScale: 1.8,
+        ).timeout(const Duration(seconds: 25));
+
+        if (imageData != null) {
+          ok = await _sendToKitchenPrinter(
+            matchingPrinter,
+            _imageToRawBytes(imageData),
+          );
+        }
+      } catch (e) {
+        debugPrint('❌ [RESUME] Error: $e');
+      }
+
+      if (ok) {
+        retryPrinted++;
+        debugPrint('✅ [RESUME] Sukses: ${item['product_name']}');
+      } else {
+        stillFailed.add(item);
+        debugPrint('❌ [RESUME] Gagal lagi: ${item['product_name']}');
+      }
+
+      await Future.delayed(const Duration(milliseconds: 1000));
+    }
+
+    // Simpan HANYA yang masih gagal (yang sukses tidak dicetak ulang)
+    if (stillFailed.isEmpty) {
+      _failedItems.remove(orderId);
+    } else {
+      _failedItems[orderId] = stillFailed;
+    }
+
+    if (!silent && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Retry selesai: $retryPrinted sukses, ${stillFailed.length} gagal',
+          ),
+          backgroundColor: stillFailed.isEmpty ? Colors.green : Colors.orange,
+        ),
+      );
+    }
+  }
+
+  /// Process order ketika user klik "Proses" button
   Future<void> _processOrder(String orderId) async {
-    if (_processingOrders.contains(orderId)) return;
-
+    if (_processingOrders.contains(orderId) ||
+        _printingOrders.contains(orderId))
+      return;
     setState(() => _processingOrders.add(orderId));
-
     try {
       final repository = context.read<OrderRepository>();
 
@@ -1340,6 +1477,66 @@ class _OrdersPageState extends State<OrdersPage> {
           backgroundColor: Colors.red,
           duration: const Duration(seconds: 3),
         ),
+      );
+    }
+  }
+
+  /// DEBUG: Test printer connection
+  Future<void> _testPrinterConnection() async {
+    try {
+      final printerRepo = PrinterRepository();
+      final printers = await printerRepo.getActiveKitchenPrinters();
+
+      if (printers.isEmpty) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('❌ Tidak ada kitchen printer'),
+            backgroundColor: Colors.red,
+          ),
+        );
+        return;
+      }
+
+      debugPrint('🧪 Testing ${printers.length} printer(s)...');
+
+      for (final printer in printers) {
+        debugPrint(
+          '🧪 Testing: ${printer.name} (${printer.ip}:${printer.port})',
+        );
+
+        final success = await NetworkPrinterService.testPrinterConnection(
+          printerIp: printer.ip,
+          printerPort: int.parse(printer.port),
+        );
+
+        if (!mounted) return;
+
+        if (success) {
+          debugPrint('✅ Printer ${printer.name} OK');
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('✅ Printer ${printer.name} Connected!'),
+              backgroundColor: Colors.green,
+              duration: const Duration(seconds: 2),
+            ),
+          );
+        } else {
+          debugPrint('❌ Printer ${printer.name} Failed');
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('❌ Printer ${printer.name} tidak respond'),
+              backgroundColor: Colors.red,
+              duration: const Duration(seconds: 2),
+            ),
+          );
+        }
+      }
+    } catch (e) {
+      debugPrint('❌ Test error: $e');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('❌ Error: $e'), backgroundColor: Colors.red),
       );
     }
   }
@@ -2028,21 +2225,17 @@ class _OrdersPageState extends State<OrdersPage> {
     String orderId,
     Map<String, dynamic> orderData,
   ) async {
+    if (!_printingOrders.add(orderId)) {
+      debugPrint('⚠️ [PRINT] Order $orderId sedang diprint, skip');
+      return;
+    }
     try {
-      debugPrint('📋 [PRINT BG] Starting background print for order: $orderId');
-
-      // Print CHECKER
-      debugPrint('📋 [CHECKER] Starting checker print...');
       await _printChecker(orderId, orderData);
-
-      // Print Kitchen Items
-      debugPrint('🍳 [KITCHEN] Starting kitchen print...');
       await _printToKitchenPrinters(orderId, orderData);
-
-      debugPrint('✅ [PRINT END] Checker + Kitchen Items printed successfully');
     } catch (e) {
-      debugPrint('❌ [PRINT BG ERROR] Background print error: $e');
-      debugPrint('❌ [PRINT BG ERROR] Stack trace: ${StackTrace.current}');
+      debugPrint('❌ [PRINT BG ERROR] $e');
+    } finally {
+      _printingOrders.remove(orderId);
     }
   }
 
@@ -2065,6 +2258,13 @@ class _OrdersPageState extends State<OrdersPage> {
       // Try to get chacker printer first (jika ada)
       try {
         final allPrinters = await printerRepo.getPrinters();
+        debugPrint('📋 [CHECKER] Total printers found: ${allPrinters.length}');
+        for (var p in allPrinters) {
+          debugPrint(
+            '   - ${p.name} (type: ${p.type}, enabled: ${p.isEnabled})',
+          );
+        }
+
         targetPrinter = allPrinters.firstWhere(
           (p) => p.type.toLowerCase() == 'chacker' && p.isEnabled,
         );
@@ -2072,15 +2272,40 @@ class _OrdersPageState extends State<OrdersPage> {
       } catch (e) {
         // Fallback ke cashier printer
         debugPrint(
-          '📋 [CHECKER] No chacker printer found, falling back to cashier printer',
+          '📋 [CHECKER] No chacker printer found, falling back to cashier printer. Error: $e',
         );
-        targetPrinter = await printerRepo.getCashierPrinter();
+        try {
+          targetPrinter = await printerRepo.getCashierPrinter();
+          if (targetPrinter != null && targetPrinter.isEnabled) {
+            debugPrint(
+              '✅ [CHECKER] Using CASHIER printer as fallback: ${targetPrinter.name}',
+            );
+          } else {
+            debugPrint('⚠️ [CHECKER] Cashier printer is null or disabled');
+            targetPrinter = null;
+          }
+        } catch (e2) {
+          debugPrint('❌ [CHECKER] Failed to get cashier printer: $e2');
+          targetPrinter = null;
+        }
       }
 
       debugPrint('📋 [CHECKER PRINTER] Target printer result: $targetPrinter');
 
       if (targetPrinter == null) {
         debugPrint('⚠️ [CHECKER] No target printer found (chacker or cashier)');
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                '⚠️ Printer checker/kasir tidak tersedia. '
+                'Silakan setup di Printer Settings',
+              ),
+              backgroundColor: Colors.orange,
+              duration: Duration(seconds: 3),
+            ),
+          );
+        }
         return;
       }
 
@@ -2088,6 +2313,18 @@ class _OrdersPageState extends State<OrdersPage> {
         debugPrint(
           '⚠️ [CHECKER] Target printer is DISABLED (isEnabled: ${targetPrinter.isEnabled})',
         );
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                '⚠️ Printer "${targetPrinter.name}" disabled. '
+                'Silakan enable di Printer Settings',
+              ),
+              backgroundColor: Colors.orange,
+              duration: const Duration(seconds: 3),
+            ),
+          );
+        }
         return;
       }
 
@@ -2096,7 +2333,14 @@ class _OrdersPageState extends State<OrdersPage> {
       );
 
       // Show dialog to select print count (1x, 2x, 3x)
-      if (!mounted) return;
+      if (!mounted) {
+        debugPrint(
+          '⚠️ [CHECKER DIALOG] Widget is not mounted, cannot show dialog',
+        );
+        return;
+      }
+
+      debugPrint('📋 [CHECKER DIALOG] Showing print count selection dialog...');
 
       int selectedPrintCount = 1;
       final printOptions = [1, 2, 3];
@@ -2210,11 +2454,14 @@ class _OrdersPageState extends State<OrdersPage> {
       );
 
       if (result == null) {
-        debugPrint('📋 [CHECKER] User cancelled print');
+        debugPrint('📋 [CHECKER DIALOG] User cancelled print dialog');
         return;
       }
 
       selectedPrintCount = result;
+      debugPrint(
+        '📋 [CHECKER DIALOG] User selected: $selectedPrintCount x print',
+      );
 
       // Format checker menggunakan CheckerFormatter
       final items = (orderData['items'] as List?) ?? [];
@@ -2322,10 +2569,6 @@ class _OrdersPageState extends State<OrdersPage> {
     Map<String, dynamic> orderData,
   ) async {
     try {
-      debugPrint(
-        '🍳 [KITCHEN INIT] Starting kitchen print - akan print per item ke printer yang terhubung',
-      );
-
       final printerRepo = PrinterRepository();
 
       if (orderData['items'] == null || (orderData['items'] as List).isEmpty) {
@@ -2334,188 +2577,140 @@ class _OrdersPageState extends State<OrdersPage> {
       }
 
       final itemsList = (orderData['items'] as List);
-      debugPrint(
-        '🍳 [KITCHEN ITEMS] Total items to process: ${itemsList.length}',
-      );
-
-      // Get semua printer yang aktif di device ini
-      debugPrint('🍳 [KITCHEN REPO] Fetching active kitchen printers...');
       final availablePrinters = await printerRepo.getActiveKitchenPrinters();
 
-      debugPrint(
-        '🍳 [KITCHEN PRINTERS] Found ${availablePrinters.length} printer(s)',
-      );
-
       if (availablePrinters.isEmpty) {
-        debugPrint(
-          'ℹ️ [KITCHEN] Tidak ada kitchen printer yang terhubung di device ini',
-        );
+        debugPrint('ℹ️ [KITCHEN] Tidak ada kitchen printer di device ini');
         return;
       }
 
-      debugPrint(
-        '📱 [KITCHEN] Device punya ${availablePrinters.length} kitchen printer(s):',
-      );
-      for (var printer in availablePrinters) {
-        debugPrint('   📱 - Name: ${printer.name}');
-        debugPrint('   📱 - IP: ${printer.ip}:${printer.port}');
-        debugPrint('   📱 - Category: "${printer.categoryName}"');
-        debugPrint('   📱 - Enabled: ${printer.isEnabled}');
-      }
-
-      // Print setiap item yang match dengan kategori printer yang tersedia
       int totalPrinted = 0;
       int totalSkipped = 0;
+      int totalFailed = 0;
       int itemIndex = 0;
+      const int maxRetries = 2;
+
+      // Item yang gagal dikumpulkan di sini untuk di-retry
+      final List<Map<String, dynamic>> failedThisRun = [];
+
+      // Parse waktu order sekali saja
+      DateTime orderTime = DateTime.now();
+      if (orderData['created_at'] != null &&
+          orderData['created_at'].toString().isNotEmpty) {
+        try {
+          orderTime = DateTime.parse(orderData['created_at'].toString());
+        } catch (_) {}
+      }
 
       for (var item in itemsList) {
         itemIndex++;
 
-        // ⚠️ PENTING: Normalize kategori dengan ketat
         final rawCategoryName = (item['category_name'] ?? 'Uncategorized')
-            .toString();
-        final categoryName = _normalizeCategoryName(rawCategoryName);
-
+            .toString()
+            .trim();
+        final categoryNameForMatching = rawCategoryName.toLowerCase();
         final productName = item['product_name'] ?? 'Unknown';
         final qty = item['qty'] ?? 0;
         final notes = item['notes'];
 
-        debugPrint(
-          '🍳 [KITCHEN ITEM $itemIndex/$itemsList.length] Processing: $qty x $productName',
-        );
-        debugPrint(
-          '🍳 [KITCHEN ITEM $itemIndex] Raw category: "$rawCategoryName" → Normalized: "$categoryName"',
-        );
-
-        if (categoryName == 'uncategorized' || categoryName.isEmpty) {
+        if (categoryNameForMatching == 'uncategorized' ||
+            categoryNameForMatching.isEmpty) {
           debugPrint(
-            '⚠️ [KITCHEN SKIP $itemIndex] Category is uncategorized/empty - skipping',
-          );
-          debugPrint(
-            '⚠️ [KITCHEN SKIP $itemIndex] Backend must return valid category_name',
+            '⚠️ [KITCHEN SKIP $itemIndex] Kategori kosong: $productName',
           );
           totalSkipped++;
           continue;
         }
 
-        // Check apakah device punya printer untuk kategori ini
+        // Cari printer yang cocok dengan kategori
         PrinterConfig? matchingPrinter;
-        try {
-          // Normalize printer category juga untuk fair comparison
-          matchingPrinter = availablePrinters.firstWhere(
-            (p) =>
-                _normalizeCategoryName(p.categoryName ?? '')
-                    .compareTo(categoryName) ==
-                0,
-          );
-        } catch (e) {
-          matchingPrinter = null;
-          debugPrint(
-            '📋 [KITCHEN ITEM $itemIndex] No exact match found, checking available printers:',
-          );
-          for (var p in availablePrinters) {
-            final pCat = _normalizeCategoryName(p.categoryName ?? '');
-            debugPrint(
-              '   - Printer "${p.name}": "$pCat" (original: "${p.categoryName}")',
-            );
+        for (final p in availablePrinters) {
+          if ((p.categoryName ?? '').toLowerCase().trim() ==
+              categoryNameForMatching) {
+            matchingPrinter = p;
+            break;
           }
         }
 
-        if (matchingPrinter != null) {
-          debugPrint(
-            '✅ [KITCHEN ITEM $itemIndex] MATCHED printer: "${matchingPrinter.name}"',
-          );
-
-          try {
-            // Parse createdAt dari orderData
-            DateTime orderTime = DateTime.now();
-            if (orderData['created_at'] != null &&
-                orderData['created_at'].toString().isNotEmpty) {
-              try {
-                orderTime = DateTime.parse(orderData['created_at'].toString());
-              } catch (e) {
-                debugPrint(
-                  '⚠️ [KITCHEN ITEM $itemIndex] Failed to parse created_at: $e',
-                );
-              }
-            }
-
-            // Format checker untuk item ini
-            debugPrint(
-              '🍳 [KITCHEN ITEM $itemIndex] Formatting item checker...',
-            );
-            final checkerReceipt =
-                CheckerFormatter.formatItemCheckerWithMandarin(
-                  orderNumber: orderData['order_number'] ?? orderId,
-                  tableNumber: orderData['table_number']?.toString() ?? 'N/A',
-                  itemNumber: itemIndex,
-                  categoryName: categoryName,
-                  productName: productName,
-                  quantity: qty,
-                  orderTime: orderTime,
-                  variants: item['variants'],
-                  notes: notes,
-                );
-
-            debugPrint(
-              '🍳 [KITCHEN ITEM $itemIndex] Text length: ${checkerReceipt.length} chars',
-            );
-
-            // Convert to image (support Mandarin)
-            debugPrint('📄 [KITCHEN ITEM $itemIndex] Converting to image...');
-            final imageData = await ImagePrinterService.convertCheckerToImage(
-              checkerText: checkerReceipt,
-              paperWidthMm: double.parse(matchingPrinter.paperWidth),
-              dpiScale: 1.5,
-            );
-
-            bool success = false;
-
-            if (imageData == null) {
-              debugPrint(
-                '⚠️ [KITCHEN ITEM $itemIndex] Image conversion failed, trying text fallback',
-              );
-              final data = _textToPrinterBytes(checkerReceipt);
-              success = await _sendToKitchenPrinter(matchingPrinter, data);
-            } else {
-              debugPrint(
-                '✅ [KITCHEN ITEM $itemIndex] Image ready (${imageData.length} bytes)',
-              );
-              debugPrint(
-                '🍳 [KITCHEN ITEM $itemIndex] Sending to ${matchingPrinter.name}...',
-              );
-              success = await NetworkPrinterService.sendImageToPrinter(
-                printerIp: matchingPrinter.ip,
-                printerPort: int.parse(matchingPrinter.port),
-                imageData: imageData,
-                cutPaper: true,
-                copies: 1,
-              );
-            }
-
-            if (success) {
-              totalPrinted++;
-              debugPrint(
-                '✅ [KITCHEN ITEM $itemIndex] SUCCESS - Total printed: $totalPrinted',
-              );
-
-              // Add delay antar print (avoid overwhelming printer)
-              await Future.delayed(const Duration(milliseconds: 200));
-            } else {
-              totalSkipped++;
-              debugPrint('❌ [KITCHEN ITEM $itemIndex] FAILED to print');
-            }
-          } catch (e) {
-            totalSkipped++;
-            debugPrint('❌ [KITCHEN ITEM $itemIndex] ERROR: $e');
-            debugPrint(
-              '❌ [KITCHEN ITEM $itemIndex] Stack: ${StackTrace.current}',
-            );
-          }
-        } else {
+        if (matchingPrinter == null) {
           totalSkipped++;
           debugPrint(
-            '⏭️ [KITCHEN ITEM $itemIndex] SKIPPED - No printer for category: "$categoryName"',
+            '⏭️ [KITCHEN ITEM $itemIndex] SKIP - tidak ada printer untuk "$rawCategoryName"',
+          );
+          continue;
+        }
+
+        // Data item yang disimpan kalau gagal (untuk retry)
+        final failedEntry = <String, dynamic>{
+          ...Map<String, dynamic>.from(item as Map),
+          'item_number': itemIndex,
+        };
+
+        // Format teks tiket
+        final checkerReceipt = CheckerFormatter.formatItemCheckerWithMandarin(
+          orderNumber: orderData['order_number'] ?? orderId,
+          tableNumber: orderData['table_number']?.toString() ?? 'N/A',
+          itemNumber: itemIndex,
+          categoryName: rawCategoryName,
+          productName: productName,
+          quantity: qty,
+          orderTime: orderTime,
+          variants: item['variants'],
+          notes: notes,
+        );
+
+        // Konversi ke gambar (sekali, sebelum retry)
+        Uint8List? imageData;
+        try {
+          imageData = await ImagePrinterService.convertCheckerToImage(
+            checkerText: checkerReceipt,
+            paperWidthMm: double.parse(matchingPrinter.paperWidth),
+            dpiScale: 1.8,
+          ).timeout(const Duration(seconds: 25), onTimeout: () => null);
+        } catch (e) {
+          debugPrint('❌ [KITCHEN ITEM $itemIndex] Image conversion error: $e');
+          imageData = null;
+        }
+
+        if (imageData == null) {
+          debugPrint('⚠️ [KITCHEN ITEM $itemIndex] Konversi gambar gagal');
+          totalFailed++;
+          failedThisRun.add(failedEntry);
+          continue;
+        }
+
+        // Kirim ke printer dengan retry
+        final data = _imageToRawBytes(imageData);
+        bool printSuccess = false;
+        int retryCount = 0;
+
+        while (retryCount < maxRetries && !printSuccess) {
+          if (retryCount > 0) {
+            await Future.delayed(Duration(milliseconds: 1000 * retryCount));
+          }
+
+          try {
+            final success = await _sendToKitchenPrinter(matchingPrinter, data);
+            if (success) {
+              totalPrinted++;
+              printSuccess = true;
+              debugPrint('✅ [KITCHEN ITEM $itemIndex] SUCCESS ($totalPrinted)');
+              // Jeda supaya printer selesai mencetak tiket sebelumnya
+              await Future.delayed(const Duration(milliseconds: 800));
+            } else {
+              retryCount++;
+            }
+          } catch (e) {
+            retryCount++;
+            debugPrint('❌ [KITCHEN ITEM $itemIndex] Exception: $e');
+          }
+        }
+
+        if (!printSuccess) {
+          totalFailed++;
+          failedThisRun.add(failedEntry);
+          debugPrint(
+            '❌ [KITCHEN ITEM $itemIndex] FAILED setelah $maxRetries percobaan',
           );
         }
       }
@@ -2523,171 +2718,246 @@ class _OrdersPageState extends State<OrdersPage> {
       debugPrint(
         '🎯 [KITCHEN END] ============================================',
       );
-      debugPrint('🎯 [KITCHEN END] Summary:');
-      debugPrint('🎯 [KITCHEN END] Total items:    ${itemsList.length}');
-      debugPrint('🎯 [KITCHEN END] Printed:       $totalPrinted ✅');
-      debugPrint('🎯 [KITCHEN END] Skipped:       $totalSkipped ⏭️');
+      debugPrint('🎯 [KITCHEN END] Total items: ${itemsList.length}');
+      debugPrint('🎯 [KITCHEN END] Printed:     $totalPrinted ✅');
+      debugPrint('🎯 [KITCHEN END] Skipped:     $totalSkipped ⏭️');
+      debugPrint('🎯 [KITCHEN END] Failed:      $totalFailed ❌');
       debugPrint(
         '🎯 [KITCHEN END] ============================================',
       );
+
+      // ===== AUTO RETRY item yang gagal =====
+      if (failedThisRun.isNotEmpty) {
+        _failedItems[orderId] = failedThisRun;
+
+        for (
+          int round = 1;
+          round <= 3 && (_failedItems[orderId]?.isNotEmpty ?? false);
+          round++
+        ) {
+          debugPrint(
+            '🔄 [AUTO RETRY] Putaran $round, sisa ${_failedItems[orderId]!.length} item',
+          );
+          await Future.delayed(const Duration(seconds: 3));
+          await _resumePrintKitchen(orderId, orderData, silent: true);
+        }
+
+        final sisa = _failedItems[orderId]?.length ?? 0;
+        if (sisa > 0 && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('⚠️ $sisa item gagal diprint'),
+              backgroundColor: Colors.orange,
+              duration: const Duration(seconds: 30),
+              action: SnackBarAction(
+                label: 'PRINT ULANG',
+                textColor: Colors.white,
+                onPressed: () => _resumePrintKitchen(orderId, orderData),
+              ),
+            ),
+          );
+        }
+      }
     } catch (e) {
       debugPrint('❌ [KITCHEN ERROR] Fatal error: $e');
       debugPrint('❌ [KITCHEN ERROR] Stack: ${StackTrace.current}');
     }
   }
 
-  /// Normalize category name untuk matching yang lebih akurat
-  String _normalizeCategoryName(String categoryName) {
-    return categoryName
-        .toLowerCase()
-        .trim()
-        .replaceAll(RegExp(r'\s+'), ' ') // Multiple spaces → single space
-        .replaceAll(RegExp(r'[^\w\s]'), ''); // Remove special chars
-  }
-
-  /// Send data ke kitchen printer via socket
+  /// Send data ke kitchen printer via socket (satu port, kirim per chunk)
   Future<bool> _sendToKitchenPrinter(
     PrinterConfig printer,
     List<int> data,
   ) async {
+    final port = int.tryParse(printer.port) ?? 9100;
     Socket? socket;
+    bool allSent = false;
 
     try {
-      debugPrint(
-        '🔌 [SOCKET] Connecting to ${printer.name} at ${printer.ip}:${printer.port}',
-      );
-
       socket = await Socket.connect(
         printer.ip,
-        int.parse(printer.port),
+        port,
         timeout: const Duration(seconds: 5),
       );
+      socket.setOption(SocketOption.tcpNoDelay, true);
 
-      debugPrint('🔌 [SOCKET] ✅ Connected successfully');
-      debugPrint('🔌 [SOCKET] Sending ${data.length} bytes...');
+      const chunkSize = 512;
+      for (var i = 0; i < data.length; i += chunkSize) {
+        final end = (i + chunkSize > data.length) ? data.length : i + chunkSize;
+        socket.add(data.sublist(i, end));
+        await socket.flush();
+        await Future.delayed(const Duration(milliseconds: 25));
+      }
+      allSent = true;
 
-      socket.add(data);
-      await socket.flush();
+      // beri waktu printer menghabiskan buffer sebelum koneksi ditutup
+      await Future.delayed(const Duration(milliseconds: 500));
 
-      debugPrint('🔌 [SOCKET] ✅ Data sent and flushed');
-
-      await socket.close();
-      debugPrint('🔌 [SOCKET] ✅ Socket closed');
-
+      await socket.close(); // tutup dengan benar, BUKAN destroy
+      await socket.done.timeout(const Duration(seconds: 5), onTimeout: () {});
       return true;
     } catch (e) {
-      debugPrint(
-        '❌ [SOCKET ERROR] Error connecting/sending to ${printer.name} (${printer.ip}:${printer.port}): $e',
-      );
-      debugPrint('❌ [SOCKET ERROR] Stack trace: ${StackTrace.current}');
-      return false;
+      debugPrint('❌ [SOCKET] ${printer.name}: $e');
+      // Kalau semua data sudah terkirim, jangan dianggap gagal (cegah cetak ganda)
+      return allSent;
     } finally {
       socket?.destroy();
     }
   }
 
-  /// Convert text ke bytes untuk thermal printer (ESC/POS commands) - async version with image support
+  /// Convert text ke bytes - ULTRA SIMPLE (plain text only)
   Future<List<int>> _textToPrinterBytesWithImage(String text) async {
-    const esc = 0x1B;
-    const gs = 0x1D;
     final List<int> bytes = [];
 
-    // ESC @ - Initialize
-    bytes.addAll([esc, 0x40]);
+    // ✅ PLAIN TEXT ONLY
+    bytes.addAll(const Utf8Encoder().convert(text));
 
-    // ESC ! - Select print mode
-    bytes.addAll([esc, 0x21, 0x00]); // Normal mode
-
-    // Parse text and handle IMAGE markers
-    final lines = text.split('\n');
-    bool inImageBlock = false;
-    String? logoUrl;
-    List<String> textLines = [];
-
-    for (final line in lines) {
-      if (line.contains('[IMAGE_START]')) {
-        inImageBlock = true;
-      } else if (line.contains('[IMAGE_END]')) {
-        inImageBlock = false;
-      } else if (inImageBlock && logoUrl == null) {
-        logoUrl = line.trim();
-      } else if (!inImageBlock) {
-        textLines.add(line);
-      }
+    for (int i = 0; i < 3; i++) {
+      bytes.add(0x0A);
     }
-
-    // Process logo image if found
-    if (logoUrl != null && logoUrl.isNotEmpty) {
-      debugPrint('🖼️ Downloading logo from: $logoUrl');
-
-      // Center align before logo
-      bytes.addAll([esc, 0x61, 0x01]); // ESC a 1 - Center alignment
-
-      final imageBytes = await ReceiptFormatter.downloadAndConvertImageToEscPos(
-        logoUrl,
-      );
-      if (imageBytes.isNotEmpty) {
-        bytes.addAll(imageBytes);
-        // Add line feed after image
-        bytes.add(0x0A);
-        bytes.add(0x0A);
-      }
-
-      // Back to left align
-      bytes.addAll([esc, 0x61, 0x00]); // ESC a 0 - Left alignment
-    }
-
-    // Add text content
-    final cleanText = textLines.join('\n');
-    bytes.addAll(const Utf8Encoder().convert(cleanText));
-
-    // GS V - Cut paper
-    bytes.addAll([gs, 0x56, 0x00]); // Partial cut
-
-    // ESC m - Buzzer
-    bytes.addAll([esc, 0x69]); // Optional beep
 
     return bytes;
   }
 
-  /// Convert text ke bytes untuk thermal printer (ESC/POS commands) - sync version without image
+  /// Convert text ke bytes - PLAIN TEXT ONLY with CR+LF (no ESC/POS)
+  /// This printer doesn't support ESC/POS protocol
   List<int> _textToPrinterBytes(String text) {
-    const esc = 0x1B;
-    const gs = 0x1D;
-
     final List<int> bytes = [];
 
-    // ESC @ - Initialize
-    bytes.addAll([esc, 0x40]);
-
-    // ESC ! - Select print mode
-    bytes.addAll([esc, 0x21, 0x00]); // Normal mode
-
-    // Set line spacing ke default (30 dots)
-    bytes.addAll([esc, 0x32]); // ESC 2 - Default line spacing
-
-    // Remove image markers from text (thermal printers can't handle remote images easily)
-    String cleanText = text;
-    cleanText = cleanText.replaceAll(
-      RegExp(r'\[IMAGE_START\].*?\[IMAGE_END\]', dotAll: true),
-      '',
-    );
-
-    // Add text content
-    bytes.addAll(cleanText.codeUnits);
-
-    // Lebih banyak line feed untuk memastikan semua tercetak
-    for (int i = 0; i < 10; i++) {
-      bytes.add(0x0A); // LF - 10x line feed untuk jarak cukup
+    // ✅ PLAIN TEXT ONLY - No ESC/POS commands
+    // Convert text with CR+LF line endings (some printers need both CR and LF)
+    final lines = text.split('\n');
+    for (int i = 0; i < lines.length; i++) {
+      bytes.addAll(lines[i].codeUnits);
+      bytes.add(0x0D); // CR
+      bytes.add(0x0A); // LF
     }
 
-    // Cut paper (if supported)
-    bytes.addAll([gs, 0x56, 0x00]); // GS V 0 - Full cut
+    // Add extra CR+LF for spacing
+    for (int i = 0; i < 10; i++) {
+      bytes.add(0x0D); // CR
+      bytes.add(0x0A); // LF
+    }
 
-    debugPrint(
-      '🔡 [BYTES] ESC/POS byte conversion: ${text.length} chars → ${bytes.length} bytes',
-    );
+    // Add form feed to trigger actual print (flush buffer)
+    bytes.add(0x0C); // FF (Form Feed) - tells printer to output buffer
+
+    // Add more line feeds after form feed for paper feed
+    for (int i = 0; i < 5; i++) {
+      bytes.add(0x0D); // CR
+      bytes.add(0x0A); // LF
+    }
+
+    // Add paper cut command (ESC/POS: GS V m - cut paper)
+    // This is one of the few ESC/POS commands that works
+    bytes.addAll([0x1D, 0x56, 0x00]); // GS V 0 - full cut
 
     return bytes;
+  }
+
+  /// Convert image bytes to raw printer bytes for thermal printer
+  /// Image will be converted to monochrome bitmap and sent with proper formatting
+  List<int> _imageToRawBytes(Uint8List imageData) {
+    final List<int> bytes = [0x1B, 0x40]; // ESC @ : reset printer tiap job
+    try {
+      // Decode the PNG image first
+      final image = img.decodeImage(imageData);
+      if (image == null) {
+        debugPrint('❌ [IMAGE BYTES] Failed to decode image');
+        return bytes;
+      }
+
+      debugPrint(
+        '🖼️ [IMAGE BYTES] Decoded image: ${image.width}x${image.height}',
+      );
+
+      // Resize to fit printer width (80mm = 576px @ 180 DPI)
+      final resized = img.copyResize(
+        image,
+        width: 576,
+        height: (image.height * 576 ~/ image.width),
+        interpolation: img.Interpolation.linear,
+      );
+
+      // Convert to grayscale
+      final grayscale = img.grayscale(resized);
+
+      // Convert to monochrome with threshold
+      final monochrome = _thresholdToMonochrome(grayscale);
+
+      // Convert to ESC/POS raster format
+      final rasterCommands = _rasterImageToESCPOS(monochrome);
+      bytes.addAll(rasterCommands);
+
+      // Add line feeds for spacing
+      for (int i = 0; i < 10; i++) {
+        bytes.add(0x0D); // CR
+        bytes.add(0x0A); // LF
+      }
+
+      // Add paper cut command
+      bytes.addAll([0x1D, 0x56, 0x00]); // GS V 0 - full cut
+
+      debugPrint('�️ [IMAGE BYTES] Prepared ${bytes.length} bytes for printer');
+    } catch (e) {
+      debugPrint('❌ [IMAGE BYTES] Error preparing image bytes: $e');
+    }
+
+    return bytes;
+  }
+
+  /// Convert grayscale image to monochrome with threshold
+  img.Image _thresholdToMonochrome(img.Image image) {
+    final width = image.width;
+    final height = image.height;
+    final output = img.Image(width: width, height: height);
+
+    for (int y = 0; y < height; y++) {
+      for (int x = 0; x < width; x++) {
+        final pixel = image.getPixelSafe(x, y);
+        final gray = pixel.r;
+        final color = gray < 128 ? 0 : 255;
+        output.setPixelRgba(x, y, color, color, color, 255);
+      }
+    }
+
+    return output;
+  }
+
+  /// Convert monochrome image to ESC/POS raster commands
+  List<int> _rasterImageToESCPOS(img.Image image) {
+    List<int> commands = [];
+    final width = image.width;
+    final height = image.height;
+
+    final widthBytes = (width + 7) ~/ 8;
+    final xL = widthBytes & 0xFF;
+    final xH = (widthBytes >> 8) & 0xFF;
+    final yL = height & 0xFF;
+    final yH = (height >> 8) & 0xFF;
+
+    // GS v 0 - Raster image (mode 0 = normal)
+    commands.addAll([0x1D, 0x76, 0x30, 0x00]);
+    commands.addAll([xL, xH, yL, yH]);
+
+    // Convert image to bitmap (1 bit per pixel)
+    for (int y = 0; y < height; y++) {
+      for (int xByte = 0; xByte < widthBytes; xByte++) {
+        int byte = 0;
+        for (int bit = 0; bit < 8; bit++) {
+          final x = xByte * 8 + bit;
+          if (x < width) {
+            final pixel = image.getPixelSafe(x, y);
+            final isBlack = pixel.r < 128;
+            if (isBlack) {
+              byte |= (0x80 >> bit);
+            }
+          }
+        }
+        commands.add(byte);
+      }
+    }
+
+    return commands;
   }
 }
