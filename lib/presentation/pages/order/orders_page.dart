@@ -407,20 +407,66 @@ class _OrdersPageState extends State<OrdersPage> {
         debugPrint('🖨️ Converting payment receipt to ESC/POS format...');
         final data = await _textToPrinterBytesWithImage(receiptText);
 
-        // Send to printer
+        // Send to printer with retry logic
         debugPrint(
           '🖨️ [PAYMENT RECEIPT] Sending to ${cashierPrinter.name}...',
         );
-        final success = await _sendToKitchenPrinter(cashierPrinter, data);
 
-        if (success) {
-          debugPrint(
-            '✅ [PAYMENT RECEIPT] Printed successfully to ${cashierPrinter.name}',
-          );
-        } else {
-          debugPrint(
-            '❌ [PAYMENT RECEIPT] Failed to print to ${cashierPrinter.name}',
-          );
+        int maxRetries = 5;
+        int retryCount = 0;
+        bool printSuccess = false;
+
+        while (retryCount < maxRetries && !printSuccess) {
+          if (retryCount > 0) {
+            debugPrint(
+              '🔄 [PAYMENT RECEIPT] Retry attempt $retryCount/$maxRetries',
+            );
+            await Future.delayed(Duration(milliseconds: 500 * retryCount));
+          }
+
+          try {
+            final success = await _sendToKitchenPrinter(cashierPrinter, data);
+            if (success) {
+              printSuccess = true;
+              debugPrint(
+                '✅ [PAYMENT RECEIPT] Printed successfully to ${cashierPrinter.name}',
+              );
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('✅ Receipt printed successfully'),
+                    backgroundColor: Colors.green,
+                    duration: Duration(seconds: 2),
+                  ),
+                );
+              }
+            } else {
+              retryCount++;
+              debugPrint(
+                '❌ [PAYMENT RECEIPT] Send failed, retry count: $retryCount/$maxRetries',
+              );
+            }
+          } catch (e) {
+            retryCount++;
+            debugPrint(
+              '❌ [PAYMENT RECEIPT] Exception during send: $e (retry $retryCount/$maxRetries)',
+            );
+          }
+        }
+
+        if (!printSuccess) {
+          debugPrint('❌ [PAYMENT RECEIPT] Failed after $maxRetries retries');
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text(
+                  '⚠️ Receipt print failed - printer may be offline',
+                ),
+                backgroundColor: Colors.orange,
+                duration: Duration(seconds: 3),
+              ),
+            );
+          }
         }
       } catch (e) {
         debugPrint('⚠️ Could not fetch order details: $e');
@@ -2806,15 +2852,98 @@ class _OrdersPageState extends State<OrdersPage> {
   }
 
   /// Convert text ke bytes - ULTRA SIMPLE (plain text only)
+  /// Convert text ke bytes dengan image/logo processing
+  /// Includes logo image conversion + paper cut command at the end
+  /// Handles [IMAGE_START] URL [IMAGE_END] markers in text
   Future<List<int>> _textToPrinterBytesWithImage(String text) async {
     final List<int> bytes = [];
 
-    // ✅ PLAIN TEXT ONLY
-    bytes.addAll(const Utf8Encoder().convert(text));
+    // Parse text untuk extract images dan plain text
+    final List<dynamic> parts = [];
+    final imageStartPattern = RegExp(r'\[IMAGE_START\]');
+    final imageEndPattern = RegExp(r'\[IMAGE_END\]');
 
-    for (int i = 0; i < 3; i++) {
-      bytes.add(0x0A);
+    int lastIndex = 0;
+    int imageStartIndex = 0;
+
+    // Split by [IMAGE_START] dan [IMAGE_END]
+    final startMatches = imageStartPattern.allMatches(text);
+    final endMatches = imageEndPattern.allMatches(text);
+
+    if (startMatches.isNotEmpty && endMatches.isNotEmpty) {
+      // Process images
+      int startIdx = 0;
+      for (int i = 0; i < startMatches.length && i < endMatches.length; i++) {
+        final startMatch = startMatches.elementAt(i);
+        final endMatch = endMatches.elementAt(i);
+
+        // Add text before image
+        final textBefore = text.substring(startIdx, startMatch.start);
+        if (textBefore.trim().isNotEmpty) {
+          parts.add({'type': 'text', 'content': textBefore});
+        }
+
+        // Extract URL between markers
+        final urlStart = startMatch.end;
+        final urlEnd = endMatch.start;
+        final imageUrl = text.substring(urlStart, urlEnd).trim();
+
+        if (imageUrl.isNotEmpty) {
+          parts.add({'type': 'image', 'url': imageUrl});
+        }
+
+        startIdx = endMatch.end;
+      }
+
+      // Add remaining text
+      if (startIdx < text.length) {
+        final remainingText = text.substring(startIdx);
+        if (remainingText.trim().isNotEmpty) {
+          parts.add({'type': 'text', 'content': remainingText});
+        }
+      }
+    } else {
+      // No images, just text
+      parts.add({'type': 'text', 'content': text});
     }
+
+    // Process each part
+    for (final part in parts) {
+      if (part['type'] == 'text') {
+        // ✅ PLAIN TEXT - UTF-8 encoded
+        bytes.addAll(const Utf8Encoder().convert(part['content'] ?? ''));
+      } else if (part['type'] == 'image') {
+        // 🖼️ DOWNLOAD AND CONVERT IMAGE
+        debugPrint('🖼️ [LOGO] Processing image: ${part['url']}');
+        try {
+          final imageBytes =
+              await ReceiptFormatter.downloadAndConvertImageToEscPos(
+                part['url'],
+              );
+          if (imageBytes.isNotEmpty) {
+            bytes.addAll(imageBytes);
+            debugPrint('✅ [LOGO] Image added: ${imageBytes.length} bytes');
+          } else {
+            debugPrint('⚠️ [LOGO] Image conversion returned empty bytes');
+          }
+        } catch (e) {
+          debugPrint('❌ [LOGO] Error processing image: $e');
+          // Continue with next part even if image fails
+        }
+      }
+    }
+
+    // Add spacing before cut
+    for (int i = 0; i < 3; i++) {
+      bytes.add(0x0A); // LF
+    }
+
+    // ✂️ Add paper cut command
+    bytes.addAll([0x1D, 0x56, 0x00]); // GS V 0 - full cut
+
+    debugPrint(
+      '✂️ [RECEIPT BYTES] Prepared ${bytes.length} bytes (with logo + paper cut)',
+    );
 
     return bytes;
   }
