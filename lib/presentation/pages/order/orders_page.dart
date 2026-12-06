@@ -22,6 +22,7 @@ import 'dialogs/sales_report_dialog.dart';
 import 'widgets/orders_data_table.dart';
 import '../../../data/models/order/split_bill_model.dart';
 import '../../../data/models/order/order_detail.dart' hide PaymentMethod;
+import '../../../data/models/order/order_response.dart' hide PaymentMethod;
 import '../../widgets/payment_modal.dart';
 import '../../widgets/split_bill_dialog.dart';
 import '../../dialogs/move_item_dialog.dart';
@@ -70,11 +71,25 @@ class _OrdersPageState extends State<OrdersPage> {
   // Store current orders for move item dialog access
   List<dynamic> _currentOrders = [];
 
+  // Filter states
+  String _searchQuery = '';
+  String? _selectedStatus;
+  String? _selectedOrderType;
+  DateTime? _dateFrom;
+  DateTime? _dateTo;
+  final TextEditingController _searchController = TextEditingController();
+
   @override
   void initState() {
     super.initState();
     _loadOrders();
     _checkUserRole();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 
   // ---------------------------------------------------------------------------
@@ -110,21 +125,314 @@ class _OrdersPageState extends State<OrdersPage> {
   }
 
   // ---------------------------------------------------------------------------
+  // Filter Methods
+  // ---------------------------------------------------------------------------
+
+  Future<void> _showFilterDialog() async {
+    if (!mounted) return;
+
+    final result = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (dialogContext) => ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 450),
+        child: StatefulBuilder(
+          builder: (statefulContext, setDialogState) => AlertDialog(
+            title: const Text('Filter Orders'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Status filter
+                  const Text(
+                    'Status:',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String?>(
+                    value: _selectedStatus,
+                    decoration: InputDecoration(
+                      hintText: 'All Status',
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                    ),
+                    items: [
+                      const DropdownMenuItem(
+                        value: null,
+                        child: Text('All Status'),
+                      ),
+                      const DropdownMenuItem(
+                        value: 'pending',
+                        child: Text('Pending'),
+                      ),
+                      const DropdownMenuItem(
+                        value: 'processing',
+                        child: Text('Processing'),
+                      ),
+                      const DropdownMenuItem(
+                        value: 'completed',
+                        child: Text('Completed'),
+                      ),
+                      const DropdownMenuItem(
+                        value: 'cancelled',
+                        child: Text('Cancelled'),
+                      ),
+                      const DropdownMenuItem(
+                        value: 'paid',
+                        child: Text('Paid'),
+                      ),
+                    ].toList(),
+                    onChanged: (value) {
+                      setDialogState(() => _selectedStatus = value);
+                    },
+                  ),
+                  const SizedBox(height: 16),
+
+                  // Order type filter
+                  const Text(
+                    'Order Type:',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String?>(
+                    value: _selectedOrderType,
+                    decoration: InputDecoration(
+                      hintText: 'All Types',
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                    ),
+                    items: [
+                      const DropdownMenuItem(
+                        value: null,
+                        child: Text('All Types'),
+                      ),
+                      const DropdownMenuItem(
+                        value: 'dine_in',
+                        child: Text('Dine In'),
+                      ),
+                      const DropdownMenuItem(
+                        value: 'takeaway',
+                        child: Text('Takeaway'),
+                      ),
+                      const DropdownMenuItem(
+                        value: 'delivery',
+                        child: Text('Delivery'),
+                      ),
+                    ].toList(),
+                    onChanged: (value) {
+                      setDialogState(() => _selectedOrderType = value);
+                    },
+                  ),
+                  const SizedBox(height: 16),
+
+                  // Date range filter
+                  const Text(
+                    'Date Range:',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 8),
+                  // From date
+                  GestureDetector(
+                    onTap: () =>
+                        _selectDateFrom(statefulContext, setDialogState),
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        border: Border.all(color: Colors.grey),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        _dateFrom != null
+                            ? '${_dateFrom!.year}-${_dateFrom!.month.toString().padLeft(2, '0')}-${_dateFrom!.day.toString().padLeft(2, '0')} ${_dateFrom!.hour.toString().padLeft(2, '0')}:${_dateFrom!.minute.toString().padLeft(2, '0')}'
+                            : 'From: Select date and time',
+                        style: TextStyle(
+                          color: _dateFrom != null
+                              ? Colors.black
+                              : Colors.grey[600],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  // To date
+                  GestureDetector(
+                    onTap: () => _selectDateTo(statefulContext, setDialogState),
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        border: Border.all(color: Colors.grey),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        _dateTo != null
+                            ? '${_dateTo!.year}-${_dateTo!.month.toString().padLeft(2, '0')}-${_dateTo!.day.toString().padLeft(2, '0')} ${_dateTo!.hour.toString().padLeft(2, '0')}:${_dateTo!.minute.toString().padLeft(2, '0')}'
+                            : 'To: Select date and time',
+                        style: TextStyle(
+                          color: _dateTo != null
+                              ? Colors.black
+                              : Colors.grey[600],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(dialogContext);
+                  _currentPage = 1;
+                  _loadOrders();
+                },
+                child: const Text('Apply'),
+              ),
+              TextButton(
+                onPressed: () {
+                  setDialogState(() {
+                    _searchQuery = '';
+                    _searchController.clear();
+                    _selectedStatus = null;
+                    _selectedOrderType = null;
+                    _dateFrom = null;
+                    _dateTo = null;
+                  });
+                  Navigator.pop(dialogContext);
+                  _currentPage = 1;
+                  _loadOrders();
+                },
+                child: const Text('Reset'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _selectDateFrom(
+    BuildContext context,
+    StateSetter setDialogState,
+  ) async {
+    final pickedDate = await showDatePicker(
+      context: context,
+      initialDate: _dateFrom ?? DateTime.now(),
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now(),
+    );
+    if (pickedDate != null && mounted) {
+      final pickedTime = await showTimePicker(
+        context: context,
+        initialTime: TimeOfDay.fromDateTime(_dateFrom ?? DateTime.now()),
+      );
+      if (pickedTime != null && mounted) {
+        // Use the dialog's setState to rebuild only the dialog
+        setDialogState(() {
+          _dateFrom = DateTime(
+            pickedDate.year,
+            pickedDate.month,
+            pickedDate.day,
+            pickedTime.hour,
+            pickedTime.minute,
+          );
+        });
+      }
+    }
+  }
+
+  Future<void> _selectDateTo(
+    BuildContext context,
+    StateSetter setDialogState,
+  ) async {
+    final pickedDate = await showDatePicker(
+      context: context,
+      initialDate: _dateTo ?? DateTime.now(),
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now(),
+    );
+    if (pickedDate != null && mounted) {
+      final pickedTime = await showTimePicker(
+        context: context,
+        initialTime: TimeOfDay.fromDateTime(_dateTo ?? DateTime.now()),
+      );
+      if (pickedTime != null && mounted) {
+        // Use the dialog's setState to rebuild only the dialog
+        setDialogState(() {
+          _dateTo = DateTime(
+            pickedDate.year,
+            pickedDate.month,
+            pickedDate.day,
+            pickedTime.hour,
+            pickedTime.minute,
+          );
+        });
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // Load & filters
   // ---------------------------------------------------------------------------
 
   void _loadOrders() {
+    // Convert DateTime to ISO string format for API
+    // User input is in local time (UTC+7), convert to UTC for API and filtering
+    final startDateString = _dateFrom != null
+        ? _dateFrom!.subtract(const Duration(hours: 7)).toIso8601String()
+        : null;
+    final endDateString = _dateTo != null
+        ? _dateTo!.subtract(const Duration(hours: 7)).toIso8601String()
+        : null;
+
+    debugPrint('═══════════════════════════════════════════════════════════');
+    debugPrint('� [_loadOrders CALLED]');
+    debugPrint('═══════════════════════════════════════════════════════════');
+    debugPrint('📅 Filter state variables:');
+    debugPrint('   _dateFrom: $_dateFrom');
+    debugPrint('   _dateTo: $_dateTo');
+    debugPrint('📅 Converted to ISO8601 strings:');
+    debugPrint('   startDateString: $startDateString');
+    debugPrint('   endDateString: $endDateString');
+    debugPrint('📅 Other filters:');
+    debugPrint('   Search: "$_searchQuery"');
+    debugPrint('   Status: $_selectedStatus');
+    debugPrint('   OrderType: $_selectedOrderType');
+    debugPrint('═══════════════════════════════════════════════════════════');
+
     context.read<OrderBloc>().add(
       LoadOrders(
         page: _currentPage,
         limit: _limit,
-        search: null,
+        search: _searchQuery.isEmpty ? null : _searchQuery,
         method: null,
         statusPembayaran: null,
-        status: null,
+        status: _selectedStatus,
+        orderType: _selectedOrderType,
         sortBy: null,
-        startDate: null,
-        endDate: null,
+        startDate: startDateString,
+        endDate: endDateString,
       ),
     );
 
@@ -1840,41 +2148,141 @@ class _OrdersPageState extends State<OrdersPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(70),
+        preferredSize: const Size.fromHeight(80),
         child: AppBar(
           backgroundColor: Colors.white,
           elevation: 1,
-          titleSpacing: 16,
+          titleSpacing: 12,
+          automaticallyImplyLeading: true,
           title: Row(
             children: [
-              // Left side - Title
-              const Expanded(
-                flex: 2,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Daftar Pesanan',
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.black87,
-                      ),
-                    ),
-                  ],
+              // Left - Title "Daftar Pesanan"
+              const Text(
+                'Daftar Pesanan',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.black87,
                 ),
               ),
-              // Right side - Statistics cards
+              const SizedBox(width: 16),
+              // Right - Search box + Filter buttons
               Expanded(
-                flex: 3,
-                child: KeyedSubtree(
-                  key: ValueKey(_statisticsKey),
-                  child: _buildStatisticsCards(),
+                child: Row(
+                  children: [
+                    // Search box
+                    Expanded(
+                      child: TextField(
+                        controller: _searchController,
+                        onChanged: (value) {
+                          setState(() => _searchQuery = value);
+                        },
+                        onSubmitted: (value) {
+                          _currentPage = 1;
+                          _loadOrders();
+                        },
+                        decoration: InputDecoration(
+                          hintText: 'Cari order, pelanggan, meja...',
+                          prefixIcon: const Icon(Icons.search, size: 18),
+                          suffixIcon: _searchQuery.isNotEmpty
+                              ? IconButton(
+                                  icon: const Icon(Icons.close, size: 16),
+                                  onPressed: () {
+                                    _searchController.clear();
+                                    setState(() => _searchQuery = '');
+                                    _currentPage = 1;
+                                    _loadOrders();
+                                  },
+                                )
+                              : null,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(6),
+                            borderSide: const BorderSide(color: Colors.grey),
+                          ),
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                        ),
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    // Filter button
+                    Container(
+                      decoration: BoxDecoration(
+                        border: Border.all(color: Colors.blue),
+                        borderRadius: BorderRadius.circular(6),
+                        color: Colors.blue.shade50,
+                      ),
+                      child: IconButton(
+                        icon: const Icon(
+                          Icons.tune,
+                          color: Colors.blue,
+                          size: 18,
+                        ),
+                        onPressed: _showFilterDialog,
+                        tooltip: 'Filter',
+                        constraints: const BoxConstraints.tightFor(
+                          width: 38,
+                          height: 38,
+                        ),
+                        padding: EdgeInsets.zero,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    // Clear filters button
+                    if (_selectedStatus != null ||
+                        _selectedOrderType != null ||
+                        _dateFrom != null ||
+                        _dateTo != null)
+                      Container(
+                        decoration: BoxDecoration(
+                          border: Border.all(color: Colors.red),
+                          borderRadius: BorderRadius.circular(6),
+                          color: Colors.red.shade50,
+                        ),
+                        child: IconButton(
+                          icon: const Icon(
+                            Icons.close,
+                            color: Colors.red,
+                            size: 16,
+                          ),
+                          onPressed: () {
+                            setState(() {
+                              _selectedStatus = null;
+                              _selectedOrderType = null;
+                              _dateFrom = null;
+                              _dateTo = null;
+                            });
+                            _currentPage = 1;
+                            _loadOrders();
+                          },
+                          tooltip: 'Clear Filters',
+                          constraints: const BoxConstraints.tightFor(
+                            width: 38,
+                            height: 38,
+                          ),
+                          padding: EdgeInsets.zero,
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ],
           ),
           actions: [
+            // Statistics cards
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Center(
+                child: KeyedSubtree(
+                  key: ValueKey(_statisticsKey),
+                  child: _buildStatisticsCards(),
+                ),
+              ),
+            ),
             // Toggle view button
             IconButton(
               icon: Icon(_isGridView ? Icons.view_list : Icons.grid_view),
@@ -2164,7 +2572,132 @@ class _OrdersPageState extends State<OrdersPage> {
           // Store current orders for access in _showMoveItemDialog
           _currentOrders = state.orders;
 
-          if (state.orders.isEmpty) {
+          // Apply client-side date filtering if dates are selected
+          List<Order> filteredOrders = state.orders;
+          debugPrint('📊 Total orders from API: ${state.orders.length}');
+          debugPrint('📊 Date filter active: FROM=$_dateFrom, TO=$_dateTo');
+
+          if (_dateFrom != null || _dateTo != null) {
+            try {
+              debugPrint(
+                '🔍 [CLIENT FILTER] Filtering ${state.orders.length} orders',
+              );
+              debugPrint(
+                '   Filter range (Local UTC+7): FROM $_dateFrom TO $_dateTo',
+              );
+
+              filteredOrders =
+                  state.orders.where((order) {
+                        try {
+                          final orderCreatedAtUTC = DateTime.parse(
+                            order.createdAt,
+                          );
+
+                          // Filter dates are in local time (naive), convert to UTC for comparison
+                          // Subtract 7 hours to get UTC equivalent, then mark as UTC-aware
+                          final filterStartUTCValue = _dateFrom?.subtract(
+                            const Duration(hours: 7),
+                          );
+                          final filterEndUTCValue = _dateTo?.subtract(
+                            const Duration(hours: 7),
+                          );
+
+                          // Convert naive DateTime to UTC-aware by parsing as UTC string
+                          final filterStartUTC = filterStartUTCValue != null
+                              ? DateTime.parse(
+                                  filterStartUTCValue.toIso8601String() + 'Z',
+                                )
+                              : null;
+                          final filterEndUTC = filterEndUTCValue != null
+                              ? DateTime.parse(
+                                  filterEndUTCValue.toIso8601String() + 'Z',
+                                )
+                              : null;
+
+                          debugPrint('   Checking order ${order.orderNumber}:');
+                          debugPrint(
+                            '      Order createdAt string: "${order.createdAt}"',
+                          );
+                          debugPrint(
+                            '      Order time (UTC parsed): ${orderCreatedAtUTC.toIso8601String()}',
+                          );
+                          debugPrint(
+                            '      Order time detailed: year=${orderCreatedAtUTC.year}, month=${orderCreatedAtUTC.month}, day=${orderCreatedAtUTC.day}, hour=${orderCreatedAtUTC.hour}, minute=${orderCreatedAtUTC.minute}, second=${orderCreatedAtUTC.second}, ms=${orderCreatedAtUTC.millisecond}',
+                          );
+                          debugPrint('      _dateFrom (local): $_dateFrom');
+                          debugPrint('      _dateTo (local): $_dateTo');
+                          debugPrint('      filterStartUTC: $filterStartUTC');
+                          debugPrint(
+                            '      filterStartUTC detailed: year=${filterStartUTC?.year}, month=${filterStartUTC?.month}, day=${filterStartUTC?.day}, hour=${filterStartUTC?.hour}, minute=${filterStartUTC?.minute}, second=${filterStartUTC?.second}',
+                          );
+                          debugPrint('      filterEndUTC: $filterEndUTC');
+                          debugPrint(
+                            '      filterEndUTC detailed: year=${filterEndUTC?.year}, month=${filterEndUTC?.month}, day=${filterEndUTC?.day}, hour=${filterEndUTC?.hour}, minute=${filterEndUTC?.minute}, second=${filterEndUTC?.second}',
+                          );
+
+                          bool matches = true;
+
+                          // Check start date: order >= startDate (both in UTC)
+                          if (filterStartUTC != null) {
+                            final comparison = orderCreatedAtUTC.compareTo(
+                              filterStartUTC,
+                            );
+                            final isBeforeStart = comparison < 0;
+                            matches = matches && !isBeforeStart;
+                            debugPrint(
+                              '      COMPARE: $orderCreatedAtUTC vs $filterStartUTC',
+                            );
+                            debugPrint(
+                              '      vs FROM (UTC): comparison=$comparison (${comparison < 0
+                                  ? "BEFORE"
+                                  : comparison == 0
+                                  ? "EQUAL"
+                                  : "AFTER"}), isBeforeStart=$isBeforeStart, matches=$matches',
+                            );
+                          }
+
+                          // Check end date: order <= endDate (both in UTC)
+                          if (filterEndUTC != null && matches) {
+                            final comparison = orderCreatedAtUTC.compareTo(
+                              filterEndUTC,
+                            );
+                            final isAfterEnd = comparison > 0;
+                            matches = matches && !isAfterEnd;
+                            debugPrint(
+                              '      COMPARE: $orderCreatedAtUTC vs $filterEndUTC',
+                            );
+                            debugPrint(
+                              '      vs TO (UTC): comparison=$comparison (${comparison < 0
+                                  ? "BEFORE"
+                                  : comparison == 0
+                                  ? "EQUAL"
+                                  : "AFTER"}), isAfterEnd=$isAfterEnd, matches=$matches',
+                            );
+                          }
+
+                          if (matches) {
+                            debugPrint('      ✅ INCLUDED');
+                          } else {
+                            debugPrint('      ❌ EXCLUDED');
+                          }
+                          return matches;
+                        } catch (e) {
+                          debugPrint('❌ Error parsing order date: $e');
+                          return true;
+                        }
+                      }).toList()
+                      as List<Order>;
+
+              debugPrint(
+                '🔍 [CLIENT FILTER] Result: ${filteredOrders.length} orders after filtering',
+              );
+            } catch (e) {
+              debugPrint('❌ Error filtering orders: $e');
+              filteredOrders = state.orders;
+            }
+          }
+
+          if (filteredOrders.isEmpty) {
             return Center(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -2193,7 +2726,7 @@ class _OrdersPageState extends State<OrdersPage> {
                   margin: const EdgeInsets.all(16),
                   padding: const EdgeInsets.only(right: 70),
                   child: OrdersDataTable(
-                    orders: state.orders,
+                    orders: filteredOrders,
                     isMergeMode: _isMergeMode,
                     selectedOrderIds: _selectedOrderIds,
                     processingOrders: _processingOrders,

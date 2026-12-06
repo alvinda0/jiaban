@@ -786,6 +786,32 @@ Future<void> showOrderDetailDialog(
 // OrderDetail, OrderDetailItem, and TaxItem are now imported from the models
 
 Widget _buildOrderInfoSectionReal(OrderDetail order) {
+  // Helper function to convert UTC to UTC+7
+  String formatCreatedAt(String dateStr) {
+    try {
+      debugPrint('🕐 [DEBUG] formatCreatedAt input: $dateStr');
+      final utcDate = DateTime.parse(dateStr);
+      debugPrint('🕐 [DEBUG] formatCreatedAt parsed UTC: $utcDate');
+      final localDate = utcDate.add(const Duration(hours: 7));
+      debugPrint('🕐 [DEBUG] formatCreatedAt after +7h: $localDate');
+
+      // Format tanpa locale - langsung tampilkan UTC+7
+      final day = localDate.day.toString().padLeft(2, '0');
+      final month = localDate.month.toString().padLeft(2, '0');
+      final year = localDate.year;
+      final hour = localDate.hour.toString().padLeft(2, '0');
+      final minute = localDate.minute.toString().padLeft(2, '0');
+      final second = localDate.second.toString().padLeft(2, '0');
+
+      final formatted = '$day-$month-$year $hour:$minute:$second WIB';
+      debugPrint('🕐 [DEBUG] formatCreatedAt output: $formatted');
+      return formatted;
+    } catch (e) {
+      debugPrint('❌ [DEBUG] formatCreatedAt error: $e');
+      return dateStr;
+    }
+  }
+
   Color getStatusColor(String status) {
     switch (status.toUpperCase()) {
       case 'PAID':
@@ -901,7 +927,7 @@ Widget _buildOrderInfoSectionReal(OrderDetail order) {
                   buildInfoItem(
                     Icons.access_time,
                     'Created At',
-                    order.createdAt,
+                    formatCreatedAt(order.createdAt),
                   ),
                 ],
               ),
@@ -994,11 +1020,30 @@ Widget _buildItemsSectionReal(
     }
   }
 
-  // Format created date
+  // Format created date - convert to UTC+7
   String formatDate(String dateStr) {
     try {
       final date = DateTime.parse(dateStr);
-      return DateFormat('dd MMM yyyy, HH.mm', 'id_ID').format(date);
+      // Convert UTC to UTC+7 by adding 7 hours
+      final localDate = date.add(const Duration(hours: 7));
+
+      // Format without locale dependency
+      const months = [
+        'Jan',
+        'Feb',
+        'Mar',
+        'Apr',
+        'Mei',
+        'Jun',
+        'Jul',
+        'Agu',
+        'Sep',
+        'Okt',
+        'Nov',
+        'Des',
+      ];
+      final monthName = months[localDate.month - 1];
+      return '${localDate.day.toString().padLeft(2, '0')} $monthName ${localDate.year}, ${localDate.hour.toString().padLeft(2, '0')}:${localDate.minute.toString().padLeft(2, '0')}';
     } catch (e) {
       return dateStr;
     }

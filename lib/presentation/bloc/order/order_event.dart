@@ -13,6 +13,7 @@ class LoadOrders extends OrderEvent {
   final String? method;
   final String? statusPembayaran;
   final String? status;
+  final String? orderType;
   final String? sortBy;
   final bool silentRefresh;
   final String? startDate;
@@ -25,6 +26,7 @@ class LoadOrders extends OrderEvent {
     this.method,
     this.statusPembayaran,
     this.status,
+    this.orderType,
     this.sortBy,
     this.silentRefresh = false,
     this.startDate,
@@ -32,7 +34,19 @@ class LoadOrders extends OrderEvent {
   });
 
   @override
-  List<Object?> get props => [page, limit, search, method, statusPembayaran, status, sortBy, silentRefresh, startDate, endDate];
+  List<Object?> get props => [
+    page,
+    limit,
+    search,
+    method,
+    statusPembayaran,
+    status,
+    orderType,
+    sortBy,
+    silentRefresh,
+    startDate,
+    endDate,
+  ];
 }
 
 class UpdateOrderStatus extends OrderEvent {

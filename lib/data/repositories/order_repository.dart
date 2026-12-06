@@ -20,6 +20,7 @@ class OrderRepository {
     String? method,
     String? statusPembayaran,
     String? status,
+    String? orderType,
     String? sortBy,
     String? startDate,
     String? endDate,
@@ -35,12 +36,17 @@ class OrderRepository {
         if (statusPembayaran != null && statusPembayaran.isNotEmpty)
           'payment_status': statusPembayaran,
         if (status != null && status.isNotEmpty) 'status': status,
+        if (orderType != null && orderType.isNotEmpty) 'order_type': orderType,
         if (sortBy != null && sortBy.isNotEmpty) 'sort_by': sortBy,
         if (startDate != null && startDate.isNotEmpty) 'start_date': startDate,
         if (endDate != null && endDate.isNotEmpty) 'end_date': endDate,
       };
 
       debugPrint('📤 GET /stores/$storeId/orders');
+      debugPrint('📦 Query params: $queryParams');
+      debugPrint('   start_date: $startDate');
+      debugPrint('   end_date: $endDate');
+
       final response = await _dioClient.dio.get(
         '/stores/$storeId/orders',
         queryParameters: queryParams,
