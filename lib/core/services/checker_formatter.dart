@@ -229,8 +229,6 @@ class CheckerFormatter {
     return buffer.toString();
   }
 
-  /// Format checker summary - ringkasan SEMUA items (untuk admin/koordinasi) dengan checkbox
-  /// Dengan Mandarin support untuk image printing
   static String formatCheckerSummaryWithMandarin({
     required String orderNumber,
     required String tableNumber,
@@ -403,8 +401,6 @@ class CheckerFormatter {
     return buffer.toString();
   }
 
-  /// Helper: Center text dalam buffer dengan max width
-  /// Gunakan untuk header dan separator
   static void _centerText(StringBuffer buffer, String text, int maxWidth) {
     if (text.length >= maxWidth) {
       buffer.writeln(text.substring(0, maxWidth));
@@ -415,19 +411,14 @@ class CheckerFormatter {
     }
   }
 
-  /// Helper: Pad string to right dengan spaces
   static String _padRight(String text, int width) {
     if (text.length >= width) {
       return text.substring(0, width);
     }
-    // Pad dengan spaces untuk fill penuh ke width
-    // Monospace font = setiap char sama width, jadi padding akan fill right edge
+
     return text.padRight(width, ' ');
   }
 
-  /// Helper: Wrap text ke multiple lines dengan max width
-  /// Properly handle word wrapping tanpa potong di tengah kata
-  /// Also handle long words (like "text(中文)") by splitting at parenthesis or character level
   static List<String> _wrapText(String text, int maxWidth) {
     if (text.length <= maxWidth) {
       return [text];
