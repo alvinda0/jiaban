@@ -134,182 +134,330 @@ class _OrdersPageState extends State<OrdersPage> {
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
       builder: (dialogContext) => ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 450),
+        constraints: const BoxConstraints(maxWidth: 600),
         child: StatefulBuilder(
           builder: (statefulContext, setDialogState) => AlertDialog(
-            title: const Text('Filter Orders'),
+            title: Row(
+              children: [
+                Icon(Icons.filter_list, color: Colors.blue[700]),
+                const SizedBox(width: 12),
+                const Text('Filter Orders', style: TextStyle(fontSize: 18)),
+              ],
+            ),
             content: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   // Status filter
-                  const Text(
-                    'Status:',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 8),
-                  DropdownButtonFormField<String?>(
-                    value: _selectedStatus,
-                    decoration: InputDecoration(
-                      hintText: 'All Status',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.info_outline,
+                              size: 18,
+                              color: Colors.blue[700],
+                            ),
+                            const SizedBox(width: 8),
+                            const Text(
+                              'Status',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 14,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        DropdownButtonFormField<String?>(
+                          value: _selectedStatus,
+                          decoration: InputDecoration(
+                            hintText: 'All Status',
+                            prefixIcon: Icon(
+                              Icons.flag_circle,
+                              color: Colors.blue[700],
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            filled: true,
+                            fillColor: Colors.blue[50],
+                          ),
+                          items: [
+                            const DropdownMenuItem(
+                              value: null,
+                              child: Text('All Status'),
+                            ),
+                            const DropdownMenuItem(
+                              value: 'pending',
+                              child: Text('🔵 Pending'),
+                            ),
+                            const DropdownMenuItem(
+                              value: 'processing',
+                              child: Text('🟡 Processing'),
+                            ),
+                            const DropdownMenuItem(
+                              value: 'completed',
+                              child: Text('🟢 Completed'),
+                            ),
+                            const DropdownMenuItem(
+                              value: 'cancelled',
+                              child: Text('🔴 Cancelled'),
+                            ),
+                            const DropdownMenuItem(
+                              value: 'paid',
+                              child: Text('💚 Paid'),
+                            ),
+                          ].toList(),
+                          onChanged: (value) =>
+                              setDialogState(() => _selectedStatus = value),
+                        ),
+                      ],
                     ),
-                    items: [
-                      const DropdownMenuItem(
-                        value: null,
-                        child: Text('All Status'),
-                      ),
-                      const DropdownMenuItem(
-                        value: 'pending',
-                        child: Text('Pending'),
-                      ),
-                      const DropdownMenuItem(
-                        value: 'processing',
-                        child: Text('Processing'),
-                      ),
-                      const DropdownMenuItem(
-                        value: 'completed',
-                        child: Text('Completed'),
-                      ),
-                      const DropdownMenuItem(
-                        value: 'cancelled',
-                        child: Text('Cancelled'),
-                      ),
-                      const DropdownMenuItem(
-                        value: 'paid',
-                        child: Text('Paid'),
-                      ),
-                    ].toList(),
-                    onChanged: (value) {
-                      setDialogState(() => _selectedStatus = value);
-                    },
                   ),
-                  const SizedBox(height: 16),
-
                   // Order type filter
-                  const Text(
-                    'Order Type:',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 8),
-                  DropdownButtonFormField<String?>(
-                    value: _selectedOrderType,
-                    decoration: InputDecoration(
-                      hintText: 'All Types',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.shopping_bag_outlined,
+                              size: 18,
+                              color: Colors.green[700],
+                            ),
+                            const SizedBox(width: 8),
+                            const Text(
+                              'Order Type',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 14,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        DropdownButtonFormField<String?>(
+                          value: _selectedOrderType,
+                          decoration: InputDecoration(
+                            hintText: 'All Types',
+                            prefixIcon: Icon(
+                              Icons.category,
+                              color: Colors.green[700],
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            filled: true,
+                            fillColor: Colors.green[50],
+                          ),
+                          items: [
+                            const DropdownMenuItem(
+                              value: null,
+                              child: Text('All Types'),
+                            ),
+                            const DropdownMenuItem(
+                              value: 'dine_in',
+                              child: Text('🍽️ Dine In'),
+                            ),
+                            const DropdownMenuItem(
+                              value: 'takeaway',
+                              child: Text('🛍️ Takeaway'),
+                            ),
+                            const DropdownMenuItem(
+                              value: 'delivery',
+                              child: Text('🚚 Delivery'),
+                            ),
+                          ].toList(),
+                          onChanged: (value) =>
+                              setDialogState(() => _selectedOrderType = value),
+                        ),
+                      ],
                     ),
-                    items: [
-                      const DropdownMenuItem(
-                        value: null,
-                        child: Text('All Types'),
-                      ),
-                      const DropdownMenuItem(
-                        value: 'dine_in',
-                        child: Text('Dine In'),
-                      ),
-                      const DropdownMenuItem(
-                        value: 'takeaway',
-                        child: Text('Takeaway'),
-                      ),
-                      const DropdownMenuItem(
-                        value: 'delivery',
-                        child: Text('Delivery'),
-                      ),
-                    ].toList(),
-                    onChanged: (value) {
-                      setDialogState(() => _selectedOrderType = value);
-                    },
                   ),
-                  const SizedBox(height: 16),
-
                   // Date range filter
-                  const Text(
-                    'Date Range:',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 8),
-                  // From date
-                  GestureDetector(
-                    onTap: () =>
-                        _selectDateFrom(statefulContext, setDialogState),
-                    child: Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 12,
-                      ),
-                      decoration: BoxDecoration(
-                        border: Border.all(color: Colors.grey),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        _dateFrom != null
-                            ? '${_dateFrom!.year}-${_dateFrom!.month.toString().padLeft(2, '0')}-${_dateFrom!.day.toString().padLeft(2, '0')} ${_dateFrom!.hour.toString().padLeft(2, '0')}:${_dateFrom!.minute.toString().padLeft(2, '0')}'
-                            : 'From: Select date and time',
-                        style: TextStyle(
-                          color: _dateFrom != null
-                              ? Colors.black
-                              : Colors.grey[600],
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.date_range,
+                              size: 18,
+                              color: Colors.purple[700],
+                            ),
+                            const SizedBox(width: 8),
+                            const Text(
+                              'Date Range',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 14,
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  // To date
-                  GestureDetector(
-                    onTap: () => _selectDateTo(statefulContext, setDialogState),
-                    child: Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 12,
-                      ),
-                      decoration: BoxDecoration(
-                        border: Border.all(color: Colors.grey),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        _dateTo != null
-                            ? '${_dateTo!.year}-${_dateTo!.month.toString().padLeft(2, '0')}-${_dateTo!.day.toString().padLeft(2, '0')} ${_dateTo!.hour.toString().padLeft(2, '0')}:${_dateTo!.minute.toString().padLeft(2, '0')}'
-                            : 'To: Select date and time',
-                        style: TextStyle(
-                          color: _dateTo != null
-                              ? Colors.black
-                              : Colors.grey[600],
+                        const SizedBox(height: 12),
+                        GestureDetector(
+                          onTap: () =>
+                              _selectDateFrom(statefulContext, setDialogState),
+                          child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 14,
+                            ),
+                            decoration: BoxDecoration(
+                              border: Border.all(
+                                color: _dateFrom != null
+                                    ? Colors.purple[700]!
+                                    : Colors.purple[200]!,
+                                width: _dateFrom != null ? 2 : 1,
+                              ),
+                              borderRadius: BorderRadius.circular(10),
+                              color: Colors.purple[50],
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.calendar_today,
+                                  color: _dateFrom != null
+                                      ? Colors.purple[700]
+                                      : Colors.purple[300],
+                                  size: 20,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'From',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: Colors.purple[600],
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        _dateFrom != null
+                                            ? '${_dateFrom!.day.toString().padLeft(2, '0')}/${_dateFrom!.month.toString().padLeft(2, '0')}/${_dateFrom!.year} ${_dateFrom!.hour.toString().padLeft(2, '0')}:${_dateFrom!.minute.toString().padLeft(2, '0')}'
+                                            : 'Select date & time',
+                                        style: TextStyle(
+                                          color: _dateFrom != null
+                                              ? Colors.black87
+                                              : Colors.grey[500],
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (_dateFrom != null)
+                                  GestureDetector(
+                                    onTap: () =>
+                                        setDialogState(() => _dateFrom = null),
+                                    child: Icon(
+                                      Icons.close,
+                                      color: Colors.purple[700],
+                                      size: 20,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
                         ),
-                      ),
+                        const SizedBox(height: 10),
+                        GestureDetector(
+                          onTap: () =>
+                              _selectDateTo(statefulContext, setDialogState),
+                          child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 14,
+                            ),
+                            decoration: BoxDecoration(
+                              border: Border.all(
+                                color: _dateTo != null
+                                    ? Colors.purple[700]!
+                                    : Colors.purple[200]!,
+                                width: _dateTo != null ? 2 : 1,
+                              ),
+                              borderRadius: BorderRadius.circular(10),
+                              color: Colors.purple[50],
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.calendar_today,
+                                  color: _dateTo != null
+                                      ? Colors.purple[700]
+                                      : Colors.purple[300],
+                                  size: 20,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'To',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: Colors.purple[600],
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        _dateTo != null
+                                            ? '${_dateTo!.day.toString().padLeft(2, '0')}/${_dateTo!.month.toString().padLeft(2, '0')}/${_dateTo!.year} ${_dateTo!.hour.toString().padLeft(2, '0')}:${_dateTo!.minute.toString().padLeft(2, '0')}'
+                                            : 'Select date & time',
+                                        style: TextStyle(
+                                          color: _dateTo != null
+                                              ? Colors.black87
+                                              : Colors.grey[500],
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (_dateTo != null)
+                                  GestureDetector(
+                                    onTap: () =>
+                                        setDialogState(() => _dateTo = null),
+                                    child: Icon(
+                                      Icons.close,
+                                      color: Colors.purple[700],
+                                      size: 20,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
               ),
             ),
             actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('Cancel'),
-              ),
-              TextButton(
-                onPressed: () {
-                  Navigator.pop(dialogContext);
-                  _currentPage = 1;
-                  _loadOrders();
-                },
-                child: const Text('Apply'),
-              ),
-              TextButton(
+              TextButton.icon(
                 onPressed: () {
                   setDialogState(() {
                     _searchQuery = '';
@@ -323,7 +471,28 @@ class _OrdersPageState extends State<OrdersPage> {
                   _currentPage = 1;
                   _loadOrders();
                 },
-                child: const Text('Reset'),
+                icon: const Icon(Icons.refresh),
+                label: const Text('Reset'),
+                style: TextButton.styleFrom(
+                  foregroundColor: Colors.orange[700],
+                ),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton.icon(
+                onPressed: () {
+                  Navigator.pop(dialogContext);
+                  _currentPage = 1;
+                  _loadOrders();
+                },
+                icon: const Icon(Icons.search),
+                label: const Text('Apply'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.blue[700],
+                  foregroundColor: Colors.white,
+                ),
               ),
             ],
           ),
@@ -346,6 +515,12 @@ class _OrdersPageState extends State<OrdersPage> {
       final pickedTime = await showTimePicker(
         context: context,
         initialTime: TimeOfDay.fromDateTime(_dateFrom ?? DateTime.now()),
+        builder: (BuildContext context, Widget? child) {
+          return MediaQuery(
+            data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
+            child: child!,
+          );
+        },
       );
       if (pickedTime != null && mounted) {
         // Use the dialog's setState to rebuild only the dialog
@@ -376,6 +551,12 @@ class _OrdersPageState extends State<OrdersPage> {
       final pickedTime = await showTimePicker(
         context: context,
         initialTime: TimeOfDay.fromDateTime(_dateTo ?? DateTime.now()),
+        builder: (BuildContext context, Widget? child) {
+          return MediaQuery(
+            data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
+            child: child!,
+          );
+        },
       );
       if (pickedTime != null && mounted) {
         // Use the dialog's setState to rebuild only the dialog

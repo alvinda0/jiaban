@@ -38,8 +38,8 @@ class OrderRepository {
         if (status != null && status.isNotEmpty) 'status': status,
         if (orderType != null && orderType.isNotEmpty) 'order_type': orderType,
         if (sortBy != null && sortBy.isNotEmpty) 'sort_by': sortBy,
-        if (startDate != null && startDate.isNotEmpty) 'start_date': startDate,
-        if (endDate != null && endDate.isNotEmpty) 'end_date': endDate,
+        if (startDate != null && startDate.isNotEmpty) 'date_from': startDate,
+        if (endDate != null && endDate.isNotEmpty) 'date_to': endDate,
       };
 
       debugPrint('📤 GET /stores/$storeId/orders');
