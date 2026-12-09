@@ -1825,7 +1825,7 @@ class _OrdersPageState extends State<OrdersPage> {
         final imageData = await ImagePrinterService.convertCheckerToImage(
           checkerText: checkerReceipt,
           paperWidthMm: double.parse(matchingPrinter.paperWidth),
-          dpiScale: 1.8,
+          dpiScale: 1.5,
         ).timeout(const Duration(seconds: 25));
 
         if (imageData != null) {
@@ -2990,8 +2990,17 @@ class _OrdersPageState extends State<OrdersPage> {
       return;
     }
     try {
-      await _printChecker(orderId, orderData);
-      await _printToKitchenPrinters(orderId, orderData);
+      debugPrint(
+        '📋 [PRINT PARALLEL] Starting checker + kitchen conversion in PARALLEL...',
+      );
+
+      // Run checker print + kitchen conversion in parallel (tidak sequential!)
+      await Future.wait([
+        _printChecker(orderId, orderData),
+        _printToKitchenPrinters(orderId, orderData),
+      ]);
+
+      debugPrint('✅ [PRINT PARALLEL] Checker + kitchen all done');
     } catch (e) {
       debugPrint('❌ [PRINT BG ERROR] $e');
     } finally {
@@ -3337,7 +3346,13 @@ class _OrdersPageState extends State<OrdersPage> {
       }
 
       final itemsList = (orderData['items'] as List);
+
+      // Cache printer list fetch (call API sekali saja, bukan per item)
+      debugPrint('📋 [KITCHEN] Fetching available kitchen printers...');
       final availablePrinters = await printerRepo.getActiveKitchenPrinters();
+      debugPrint(
+        '📋 [KITCHEN] Found ${availablePrinters.length} kitchen printers',
+      );
 
       if (availablePrinters.isEmpty) {
         debugPrint('ℹ️ [KITCHEN] Tidak ada kitchen printer di device ini');
@@ -3361,6 +3376,12 @@ class _OrdersPageState extends State<OrdersPage> {
           orderTime = DateTime.parse(orderData['created_at'].toString());
         } catch (_) {}
       }
+
+      // PHASE 1: Prepare all items (format text + match printers)
+      debugPrint(
+        '📋 [KITCHEN] PHASE 1: Preparing ${itemsList.length} items...',
+      );
+      final List<Map<String, dynamic>> itemsToProcess = [];
 
       for (var item in itemsList) {
         itemIndex++;
@@ -3400,12 +3421,6 @@ class _OrdersPageState extends State<OrdersPage> {
           continue;
         }
 
-        // Data item yang disimpan kalau gagal (untuk retry)
-        final failedEntry = <String, dynamic>{
-          ...Map<String, dynamic>.from(item as Map),
-          'item_number': itemIndex,
-        };
-
         // Format teks tiket
         final checkerReceipt = CheckerFormatter.formatItemCheckerWithMandarin(
           orderNumber: orderData['order_number'] ?? orderId,
@@ -3419,14 +3434,38 @@ class _OrdersPageState extends State<OrdersPage> {
           notes: notes,
         );
 
-        // Konversi ke gambar (sekali, sebelum retry)
+        itemsToProcess.add({
+          'itemIndex': itemIndex,
+          'checkerReceipt': checkerReceipt,
+          'matchingPrinter': matchingPrinter,
+          'item': item,
+        });
+      }
+
+      debugPrint(
+        '📋 [KITCHEN] PHASE 1 complete: ${itemsToProcess.length} items ready',
+      );
+
+      // PHASE 2 & 3: Convert + Print interleaved (tidak perlu wait semua)
+      debugPrint(
+        '🖼️ [KITCHEN] Converting and printing ${itemsToProcess.length} items...',
+      );
+
+      for (final itemData in itemsToProcess) {
+        final itemIndex = itemData['itemIndex'] as int;
+        final checkerReceipt = itemData['checkerReceipt'] as String;
+        final matchingPrinter = itemData['matchingPrinter'] as PrinterConfig;
+        final item = itemData['item'] as Map;
+
+        // Convert image untuk item ini
         Uint8List? imageData;
         try {
+          debugPrint('🖼️ [KITCHEN ITEM $itemIndex] Converting to image...');
           imageData = await ImagePrinterService.convertCheckerToImage(
             checkerText: checkerReceipt,
             paperWidthMm: double.parse(matchingPrinter.paperWidth),
-            dpiScale: 1.8,
-          ).timeout(const Duration(seconds: 25), onTimeout: () => null);
+            dpiScale: 1.5,
+          ).timeout(const Duration(seconds: 10), onTimeout: () => null);
         } catch (e) {
           debugPrint('❌ [KITCHEN ITEM $itemIndex] Image conversion error: $e');
           imageData = null;
@@ -3435,11 +3474,16 @@ class _OrdersPageState extends State<OrdersPage> {
         if (imageData == null) {
           debugPrint('⚠️ [KITCHEN ITEM $itemIndex] Konversi gambar gagal');
           totalFailed++;
+
+          final failedEntry = <String, dynamic>{
+            ...Map<String, dynamic>.from(item),
+            'item_number': itemIndex,
+          };
           failedThisRun.add(failedEntry);
           continue;
         }
 
-        // Kirim ke printer dengan retry
+        // Langsung print (tidak perlu wait items lain)
         final data = _imageToRawBytes(imageData);
         bool printSuccess = false;
         int retryCount = 0;
@@ -3450,13 +3494,15 @@ class _OrdersPageState extends State<OrdersPage> {
           }
 
           try {
+            debugPrint(
+              '📤 [KITCHEN ITEM $itemIndex] Printing (attempt ${retryCount + 1})...',
+            );
             final success = await _sendToKitchenPrinter(matchingPrinter, data);
             if (success) {
               totalPrinted++;
               printSuccess = true;
               debugPrint('✅ [KITCHEN ITEM $itemIndex] SUCCESS ($totalPrinted)');
-              // Jeda supaya printer selesai mencetak tiket sebelumnya
-              await Future.delayed(const Duration(milliseconds: 800));
+              await Future.delayed(const Duration(milliseconds: 200));
             } else {
               retryCount++;
             }
@@ -3468,6 +3514,11 @@ class _OrdersPageState extends State<OrdersPage> {
 
         if (!printSuccess) {
           totalFailed++;
+
+          final failedEntry = <String, dynamic>{
+            ...Map<String, dynamic>.from(item),
+            'item_number': itemIndex,
+          };
           failedThisRun.add(failedEntry);
           debugPrint(
             '❌ [KITCHEN ITEM $itemIndex] FAILED setelah $maxRetries percobaan',
