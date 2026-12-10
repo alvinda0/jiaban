@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+
+import 'dart:async';
+
 import 'package:intl/intl.dart';
 import 'package:image/image.dart' as img;
 
@@ -53,14 +56,13 @@ class _OrdersPageState extends State<OrdersPage> {
   final Set<String> _processingOrders = {};
 
   final Set<String> _printingOrders = {};
+  final Map<String, Future<void>> _printerLocks = {};
 
   // Merge orders functionality
   final Set<String> _selectedOrderIds = {};
   bool _isMergeMode = false;
 
   // Queue for processing orders
-  final List<String> _processingQueue = [];
-  bool _isProcessingQueue = false;
 
   // View mode toggle
   bool _isGridView = false; // false = table view, true = grid view
@@ -101,6 +103,65 @@ class _OrdersPageState extends State<OrdersPage> {
     return await repository.getTodayStatistics();
   }
 
+  Future<T> _withPrinterLock<T>(PrinterConfig p, Future<T> Function() task) {
+    final key = '${p.ip}:${p.port}';
+    final prev = _printerLocks[key] ?? Future.value();
+    final completer = Completer<T>();
+    _printerLocks[key] = prev.then((_) async {
+      try {
+        completer.complete(await task());
+      } catch (e, s) {
+        completer.completeError(e, s);
+      }
+    });
+    return completer.future;
+  }
+
+  /// Kirim BANYAK job lewat SATU koneksi socket (tanpa connect/close per item)
+  Future<bool> _sendBatchToPrinter(
+    PrinterConfig printer,
+    List<List<int>> jobs,
+  ) {
+    return _withPrinterLock<bool>(printer, () async {
+      final port = int.tryParse(printer.port) ?? 9100;
+      Socket? socket;
+      bool allSent = false;
+      try {
+        socket = await Socket.connect(
+          printer.ip,
+          port,
+          timeout: const Duration(seconds: 5),
+        );
+        socket.setOption(SocketOption.tcpNoDelay, true);
+
+        const chunkSize = 2048;
+        for (final data in jobs) {
+          for (var i = 0; i < data.length; i += chunkSize) {
+            final end = (i + chunkSize > data.length)
+                ? data.length
+                : i + chunkSize;
+            socket.add(data.sublist(i, end));
+            await socket.flush();
+            await Future.delayed(const Duration(milliseconds: 5));
+          }
+          // jeda kecil antar job supaya buffer printer tidak overflow
+          await Future.delayed(const Duration(milliseconds: 120));
+        }
+        allSent = true;
+
+        await Future.delayed(const Duration(milliseconds: 300));
+        await socket.close();
+        await socket.done.timeout(const Duration(seconds: 3), onTimeout: () {});
+        return true;
+      } catch (e) {
+        debugPrint('❌ [SOCKET BATCH] ${printer.name}: $e');
+        return allSent; // kalau sudah terkirim semua, jangan dianggap gagal (cegah cetak ganda)
+      } finally {
+        socket?.destroy();
+      }
+    });
+  }
+
   // ---------------------------------------------------------------------------
   // Role
   // ---------------------------------------------------------------------------
@@ -131,7 +192,7 @@ class _OrdersPageState extends State<OrdersPage> {
   Future<void> _showFilterDialog() async {
     if (!mounted) return;
 
-    final result = await showDialog<Map<String, dynamic>>(
+    await showDialog<Map<String, dynamic>>(
       context: context,
       builder: (dialogContext) => ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 600),
@@ -2990,17 +3051,15 @@ class _OrdersPageState extends State<OrdersPage> {
       return;
     }
     try {
-      debugPrint(
-        '📋 [PRINT PARALLEL] Starting checker + kitchen conversion in PARALLEL...',
-      );
+      debugPrint('📋 [PRINT SEQUENTIAL] Checker dulu, lalu kitchen...');
 
-      // Run checker print + kitchen conversion in parallel (tidak sequential!)
-      await Future.wait([
-        _printChecker(orderId, orderData),
-        _printToKitchenPrinters(orderId, orderData),
-      ]);
+      // 1. Checker dulu (tunggu sampai selesai)
+      await _printChecker(orderId, orderData);
 
-      debugPrint('✅ [PRINT PARALLEL] Checker + kitchen all done');
+      // 2. Baru print per item ke kitchen printer
+      await _printToKitchenPrinters(orderId, orderData);
+
+      debugPrint('✅ [PRINT SEQUENTIAL] Checker + kitchen selesai');
     } catch (e) {
       debugPrint('❌ [PRINT BG ERROR] $e');
     } finally {
@@ -3301,12 +3360,9 @@ class _OrdersPageState extends State<OrdersPage> {
         debugPrint(
           '📋 [CHECKER SEND] Sending image to printer ${targetPrinter.name} (Print $printCount/$selectedPrintCount)...',
         );
-        final success = await NetworkPrinterService.sendImageToPrinter(
-          printerIp: targetPrinter.ip,
-          printerPort: int.parse(targetPrinter.port),
-          imageData: imageData,
-          cutPaper: true,
-          copies: 1,
+        final success = await _sendToKitchenPrinter(
+          targetPrinter,
+          _imageToRawBytes(imageData),
         );
 
         if (success) {
@@ -3446,85 +3502,74 @@ class _OrdersPageState extends State<OrdersPage> {
         '📋 [KITCHEN] PHASE 1 complete: ${itemsToProcess.length} items ready',
       );
 
-      // PHASE 2 & 3: Convert + Print interleaved (tidak perlu wait semua)
+      // PHASE 2: convert semua gambar PARALEL
       debugPrint(
-        '🖼️ [KITCHEN] Converting and printing ${itemsToProcess.length} items...',
+        '🖼️ [KITCHEN] Converting ${itemsToProcess.length} images in parallel...',
+      );
+      await Future.wait(
+        itemsToProcess.map((d) async {
+          final printer = d['matchingPrinter'] as PrinterConfig;
+          try {
+            final imgData = await ImagePrinterService.convertCheckerToImage(
+              checkerText: d['checkerReceipt'] as String,
+              paperWidthMm: double.parse(printer.paperWidth),
+              dpiScale: 1.5,
+            ).timeout(const Duration(seconds: 10), onTimeout: () => null);
+            d['bytes'] = imgData == null ? null : _imageToRawBytes(imgData);
+          } catch (e) {
+            debugPrint('❌ [KITCHEN ITEM ${d['itemIndex']}] convert error: $e');
+            d['bytes'] = null;
+          }
+        }),
       );
 
-      for (final itemData in itemsToProcess) {
-        final itemIndex = itemData['itemIndex'] as int;
-        final checkerReceipt = itemData['checkerReceipt'] as String;
-        final matchingPrinter = itemData['matchingPrinter'] as PrinterConfig;
-        final item = itemData['item'] as Map;
-
-        // Convert image untuk item ini
-        Uint8List? imageData;
-        try {
-          debugPrint('🖼️ [KITCHEN ITEM $itemIndex] Converting to image...');
-          imageData = await ImagePrinterService.convertCheckerToImage(
-            checkerText: checkerReceipt,
-            paperWidthMm: double.parse(matchingPrinter.paperWidth),
-            dpiScale: 1.5,
-          ).timeout(const Duration(seconds: 10), onTimeout: () => null);
-        } catch (e) {
-          debugPrint('❌ [KITCHEN ITEM $itemIndex] Image conversion error: $e');
-          imageData = null;
-        }
-
-        if (imageData == null) {
-          debugPrint('⚠️ [KITCHEN ITEM $itemIndex] Konversi gambar gagal');
-          totalFailed++;
-
-          final failedEntry = <String, dynamic>{
-            ...Map<String, dynamic>.from(item),
-            'item_number': itemIndex,
-          };
-          failedThisRun.add(failedEntry);
-          continue;
-        }
-
-        // Langsung print (tidak perlu wait items lain)
-        final data = _imageToRawBytes(imageData);
-        bool printSuccess = false;
-        int retryCount = 0;
-
-        while (retryCount < maxRetries && !printSuccess) {
-          if (retryCount > 0) {
-            await Future.delayed(Duration(milliseconds: 1000 * retryCount));
-          }
-
-          try {
-            debugPrint(
-              '📤 [KITCHEN ITEM $itemIndex] Printing (attempt ${retryCount + 1})...',
-            );
-            final success = await _sendToKitchenPrinter(matchingPrinter, data);
-            if (success) {
-              totalPrinted++;
-              printSuccess = true;
-              debugPrint('✅ [KITCHEN ITEM $itemIndex] SUCCESS ($totalPrinted)');
-              await Future.delayed(const Duration(milliseconds: 200));
-            } else {
-              retryCount++;
-            }
-          } catch (e) {
-            retryCount++;
-            debugPrint('❌ [KITCHEN ITEM $itemIndex] Exception: $e');
-          }
-        }
-
-        if (!printSuccess) {
-          totalFailed++;
-
-          final failedEntry = <String, dynamic>{
-            ...Map<String, dynamic>.from(item),
-            'item_number': itemIndex,
-          };
-          failedThisRun.add(failedEntry);
-          debugPrint(
-            '❌ [KITCHEN ITEM $itemIndex] FAILED setelah $maxRetries percobaan',
-          );
-        }
+      // PHASE 3: kelompokkan per printer, tiap printer 1 koneksi
+      final Map<String, List<Map<String, dynamic>>> byPrinter = {};
+      for (final d in itemsToProcess) {
+        final p = d['matchingPrinter'] as PrinterConfig;
+        byPrinter.putIfAbsent('${p.ip}:${p.port}', () => []).add(d);
       }
+
+      await Future.wait(
+        byPrinter.values.map((group) async {
+          final printer = group.first['matchingPrinter'] as PrinterConfig;
+
+          final ready = group.where((d) => d['bytes'] != null).toList();
+          final convFailed = group.where((d) => d['bytes'] == null).toList();
+
+          for (final d in convFailed) {
+            totalFailed++;
+            failedThisRun.add({
+              ...Map<String, dynamic>.from(d['item'] as Map),
+              'item_number': d['itemIndex'],
+            });
+          }
+          if (ready.isEmpty) return;
+
+          bool ok = false;
+          for (int attempt = 0; attempt < maxRetries && !ok; attempt++) {
+            if (attempt > 0) {
+              await Future.delayed(const Duration(milliseconds: 800));
+            }
+            ok = await _sendBatchToPrinter(
+              printer,
+              ready.map((d) => d['bytes'] as List<int>).toList(),
+            );
+          }
+
+          if (ok) {
+            totalPrinted += ready.length;
+          } else {
+            for (final d in ready) {
+              totalFailed++;
+              failedThisRun.add({
+                ...Map<String, dynamic>.from(d['item'] as Map),
+                'item_number': d['itemIndex'],
+              });
+            }
+          }
+        }),
+      );
 
       debugPrint(
         '🎯 [KITCHEN END] ============================================',
@@ -3549,7 +3594,7 @@ class _OrdersPageState extends State<OrdersPage> {
           debugPrint(
             '🔄 [AUTO RETRY] Putaran $round, sisa ${_failedItems[orderId]!.length} item',
           );
-          await Future.delayed(const Duration(seconds: 3));
+          await Future.delayed(const Duration(milliseconds: 1500));
           await _resumePrintKitchen(orderId, orderData, silent: true);
         }
 
@@ -3575,51 +3620,9 @@ class _OrdersPageState extends State<OrdersPage> {
     }
   }
 
-  /// Send data ke kitchen printer via socket (satu port, kirim per chunk)
-  Future<bool> _sendToKitchenPrinter(
-    PrinterConfig printer,
-    List<int> data,
-  ) async {
-    final port = int.tryParse(printer.port) ?? 9100;
-    Socket? socket;
-    bool allSent = false;
+  Future<bool> _sendToKitchenPrinter(PrinterConfig printer, List<int> data) =>
+      _sendBatchToPrinter(printer, [data]);
 
-    try {
-      socket = await Socket.connect(
-        printer.ip,
-        port,
-        timeout: const Duration(seconds: 5),
-      );
-      socket.setOption(SocketOption.tcpNoDelay, true);
-
-      const chunkSize = 512;
-      for (var i = 0; i < data.length; i += chunkSize) {
-        final end = (i + chunkSize > data.length) ? data.length : i + chunkSize;
-        socket.add(data.sublist(i, end));
-        await socket.flush();
-        await Future.delayed(const Duration(milliseconds: 25));
-      }
-      allSent = true;
-
-      // beri waktu printer menghabiskan buffer sebelum koneksi ditutup
-      await Future.delayed(const Duration(milliseconds: 500));
-
-      await socket.close(); // tutup dengan benar, BUKAN destroy
-      await socket.done.timeout(const Duration(seconds: 5), onTimeout: () {});
-      return true;
-    } catch (e) {
-      debugPrint('❌ [SOCKET] ${printer.name}: $e');
-      // Kalau semua data sudah terkirim, jangan dianggap gagal (cegah cetak ganda)
-      return allSent;
-    } finally {
-      socket?.destroy();
-    }
-  }
-
-  /// Convert text ke bytes - ULTRA SIMPLE (plain text only)
-  /// Convert text ke bytes dengan image/logo processing
-  /// Includes logo image conversion + paper cut command at the end
-  /// Handles [IMAGE_START] URL [IMAGE_END] markers in text
   Future<List<int>> _textToPrinterBytesWithImage(String text) async {
     final List<int> bytes = [];
 
