@@ -23,3 +23,19 @@ class AdjustStockQuantity extends StockProductEvent {
 
   AdjustStockQuantity({required this.id, required this.delta, this.notes});
 }
+
+class AdjustStockQuantityWithProduct extends StockProductEvent {
+  final String id;
+  final dynamic product; // Product from UI
+  final double delta;
+  final double newMinStock;
+  final String? notes;
+
+  AdjustStockQuantityWithProduct({
+    required this.id,
+    required this.product,
+    required this.delta,
+    required this.newMinStock,
+    this.notes,
+  });
+}

@@ -31,7 +31,7 @@ class ProductRepository {
     try {
       final storeId = await _getStoreId();
 
-      final queryParams = <String, dynamic>{'store_id': storeId};
+      final queryParams = <String, dynamic>{'store_id': storeId, 'page': page};
       if (limit != null) {
         queryParams['limit'] = limit;
       }
@@ -273,6 +273,68 @@ class ProductRepository {
       throw Exception(
         e.response?.data['message'] ?? 'Failed to delete product',
       );
+    }
+  }
+
+  /// Update product quantity using dedicated endpoint
+  Future<void> updateProductQuantity({
+    required String productId,
+    required int qty,
+  }) async {
+    final storeId = await _getStoreId();
+
+    try {
+      final payload = {'qty': qty};
+
+      debugPrint('');
+      debugPrint('═══════════════════════════════════════');
+      debugPrint('📡 API CALL: PATCH /stores/$storeId/products/$productId/qty');
+      debugPrint('───────────────────────────────────────');
+      debugPrint('📦 Payload: ${jsonEncode(payload)}');
+      debugPrint('───────────────────────────────────────');
+
+      final response = await _dioClient.dio.patch(
+        '/stores/$storeId/products/$productId/qty',
+        data: payload,
+        options: Options(contentType: 'application/json'),
+      );
+
+      debugPrint('✅ Response Status: ${response.statusCode}');
+      debugPrint('📄 Response:');
+      debugPrint('   - Success: ${response.data['success']}');
+      debugPrint('   - Message: ${response.data['message']}');
+      debugPrint('   - New Qty: ${response.data['data']['stock_qty']}');
+      debugPrint('═══════════════════════════════════════');
+      debugPrint('');
+
+      if (response.statusCode != 200) {
+        throw Exception(
+          response.data['message'] ?? 'Failed to update product quantity',
+        );
+      }
+    } on DioException catch (e) {
+      debugPrint('');
+      debugPrint('═══════════════════════════════════════');
+      debugPrint('❌ API ERROR: PATCH /stores/$storeId/products/$productId/qty');
+      debugPrint('───────────────────────────────────────');
+      debugPrint('❌ Status Code: ${e.response?.statusCode}');
+      debugPrint('📄 Error Response:');
+      debugPrint(e.response?.data.toString() ?? '(no response data)');
+      debugPrint('═══════════════════════════════════════');
+      debugPrint('');
+      throw Exception(
+        e.response?.data['message'] ?? 'Failed to update product quantity',
+      );
+    } catch (e) {
+      debugPrint('');
+      debugPrint('═══════════════════════════════════════');
+      debugPrint('❌ UNKNOWN ERROR: update product quantity');
+      debugPrint('───────────────────────────────────────');
+      debugPrint('Error Type: ${e.runtimeType}');
+      debugPrint('Error: $e');
+      debugPrint('═══════════════════════════════════════');
+      debugPrint('');
+      throw Exception('Failed to update product quantity: $e');
     }
   }
 }

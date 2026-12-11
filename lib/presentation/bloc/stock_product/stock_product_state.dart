@@ -20,8 +20,10 @@ class StockProductLoading extends StockProductState {
 class StockProductLoaded extends StockProductState {
   final List<Product> products;
   final PaginationMetadata? pagination;
+  final DateTime timestamp; // Force rebuild
 
-  const StockProductLoaded({required this.products, this.pagination});
+  StockProductLoaded({required this.products, this.pagination})
+    : timestamp = DateTime.now();
 
   // Create updated state with optimistically updated product
   StockProductLoaded updateProduct(
@@ -62,7 +64,7 @@ class StockProductLoaded extends StockProductState {
   }
 
   @override
-  List<Object?> get props => [products, pagination];
+  List<Object?> get props => [products, pagination, timestamp];
 }
 
 class StockProductError extends StockProductState {
