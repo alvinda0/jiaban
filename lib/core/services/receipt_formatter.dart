@@ -227,7 +227,11 @@ class ReceiptFormatter {
       debugPrint('🎨 Pixels: $blackPixels black, $whitePixels white');
 
       final bytes = <int>[];
+      const esc = 0x1B;
       const gs = 0x1D;
+
+      // ESC a 1 - Set center alignment
+      bytes.addAll([esc, 0x61, 0x01]);
 
       // GS v 0 - Print raster bitmap
       bytes.addAll([gs, 0x76, 0x30, 0x00]);
@@ -245,6 +249,9 @@ class ReceiptFormatter {
 
       // Line feeds
       bytes.addAll([0x0A, 0x0A]);
+
+      // ESC a 0 - Reset to left alignment
+      bytes.addAll([esc, 0x61, 0x00]);
 
       debugPrint('✅ Image converted: ${bytes.length} ESC/POS bytes');
       return bytes;
@@ -298,10 +305,11 @@ class ReceiptFormatter {
     const divider = '==========================================';
 
     // Logo as image marker (untuk async processing in _textToPrinterBytesWithImage)
+    // Add centering untuk logo image
     if (logoUrl != null && logoUrl.isNotEmpty) {
-      buffer.writeln('[IMAGE_START]');
-      buffer.writeln(logoUrl);
-      buffer.writeln('[IMAGE_END]');
+      buffer.writeln(_centerText('[IMAGE_START]'));
+      buffer.writeln(_centerText(logoUrl));
+      buffer.writeln(_centerText('[IMAGE_END]'));
     }
 
     // Header decoration
@@ -508,10 +516,11 @@ class ReceiptFormatter {
     final buffer = StringBuffer();
     const divider = '==========================================';
 
+    // Logo dengan centering
     if (logoUrl != null && logoUrl.isNotEmpty) {
-      buffer.writeln('[IMAGE_START]');
-      buffer.writeln(logoUrl);
-      buffer.writeln('[IMAGE_END]');
+      buffer.writeln(_centerText('[IMAGE_START]'));
+      buffer.writeln(_centerText(logoUrl));
+      buffer.writeln(_centerText('[IMAGE_END]'));
     }
 
     if (storeName != null && storeName.isNotEmpty) {
