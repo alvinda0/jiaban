@@ -33,6 +33,8 @@ class _CategoryProductsOrderPageState extends State<CategoryProductsOrderPage>
   TabController? _tabController;
   List<String> subCategoryNames = [];
   int _selectedTabIndex = 0;
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
 
   @override
   void initState() {
@@ -100,6 +102,7 @@ class _CategoryProductsOrderPageState extends State<CategoryProductsOrderPage>
 
   @override
   void dispose() {
+    _searchController.dispose();
     _tabController?.dispose();
     super.dispose();
   }
@@ -108,17 +111,28 @@ class _CategoryProductsOrderPageState extends State<CategoryProductsOrderPage>
   bool get wantKeepAlive => true; // Keep state saat tab switch
 
   List<Product> _getFilteredProducts() {
+    List<Product> products;
+
     if (_tabController == null || _selectedTabIndex == 0) {
       // No tabs or "Semua" tab - show all products
-      return widget.products;
+      products = widget.products;
     } else {
       // Specific subcategory tab
       final subCategoryName = subCategoryNames[_selectedTabIndex - 1];
-      return widget.products.where((p) {
+      products = widget.products.where((p) {
         // Check if categoryName ends with " - SubCategoryName"
         return p.categoryName.endsWith(' - $subCategoryName');
       }).toList();
     }
+
+    // Apply search filter
+    if (_searchQuery.isNotEmpty) {
+      products = products.where((p) {
+        return p.name.toLowerCase().contains(_searchQuery.toLowerCase());
+      }).toList();
+    }
+
+    return products;
   }
 
   void _handleAddToCart(
@@ -547,7 +561,50 @@ class _CategoryProductsOrderPageState extends State<CategoryProductsOrderPage>
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.categoryName),
+        title: Row(
+          children: [
+            Expanded(child: Text(widget.categoryName)),
+            const SizedBox(width: 8),
+            SizedBox(
+              width: 300,
+              child: TextField(
+                controller: _searchController,
+                decoration: InputDecoration(
+                  hintText: 'Cari masakan...',
+                  prefixIcon: const Icon(Icons.search, size: 20),
+                  suffixIcon: _searchQuery.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.clear, size: 20),
+                          onPressed: () {
+                            _searchController.clear();
+                            setState(() {
+                              _searchQuery = '';
+                            });
+                          },
+                        )
+                      : null,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    borderSide: BorderSide.none,
+                  ),
+                  filled: true,
+                  fillColor: Colors.white,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  isDense: true,
+                ),
+                style: const TextStyle(fontSize: 14),
+                onChanged: (value) {
+                  setState(() {
+                    _searchQuery = value;
+                  });
+                },
+              ),
+            ),
+          ],
+        ),
         bottom: _tabController != null
             ? TabBar(
                 controller: _tabController,
