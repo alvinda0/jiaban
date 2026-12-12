@@ -261,7 +261,9 @@ class _OrdersDataTableState extends State<OrdersDataTable> {
   Widget _buildActions(Order order, bool hasPaidPayment) {
     final isProcessing = widget.processingOrders.contains(order.id);
     final canProcess = order.status.toLowerCase() == 'pending';
-    final isPaidStatus = order.status.toLowerCase() == 'paid';
+    final isPaidStatus =
+        order.status.toLowerCase() == 'paid' ||
+        order.status.toLowerCase() == 'completed';
     final isVoid = order.status.toLowerCase() == 'void';
 
     // Show Split Bill button if:
@@ -272,6 +274,9 @@ class _OrdersDataTableState extends State<OrdersDataTable> {
 
     debugPrint(
       '🔍 Split button check: isSplit=${order.isSplit}, hasPaidPayment=$hasPaidPayment, showButton=$showSplitButton',
+    );
+    debugPrint(
+      '🔍 Complete button check: order=${order.orderNumber}, status=${order.status}, hasPaidPayment=$hasPaidPayment, isPaidStatus=$isPaidStatus, showButton=${hasPaidPayment && !isPaidStatus}',
     );
 
     // If order is void, hide all action buttons except Detail (for viewing)

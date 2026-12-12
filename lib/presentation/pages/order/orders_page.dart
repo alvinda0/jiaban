@@ -2047,10 +2047,23 @@ class _OrdersPageState extends State<OrdersPage> {
   }
 
   Future<void> _completeOrder(String orderId) async {
+    // Prevent double submission
+    if (_processingOrders.contains(orderId)) {
+      debugPrint('⚠️ Order $orderId is already being completed');
+      return;
+    }
+
+    setState(() => _processingOrders.add(orderId));
+
     try {
       final repository = context.read<OrderRepository>();
-      await repository.updateOrderStatus(orderId, 'paid');
+      debugPrint(
+        '🔄 [_completeOrder] Updating order $orderId to paid status...',
+      );
 
+      final response = await repository.updateOrderStatus(orderId, 'paid');
+
+      debugPrint('✅ [_completeOrder] Response received: $response');
       debugPrint('✅ Order $orderId selesai (status: paid)');
 
       if (!mounted) return;
@@ -2074,6 +2087,10 @@ class _OrdersPageState extends State<OrdersPage> {
           duration: const Duration(seconds: 3),
         ),
       );
+    } finally {
+      if (mounted) {
+        setState(() => _processingOrders.remove(orderId));
+      }
     }
   }
 

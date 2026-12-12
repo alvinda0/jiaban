@@ -70,12 +70,10 @@ class OrderRepository {
     try {
       final storeId = await _getStoreId();
 
-      // Backend expects nested 'order' object based on error "order is not defined"
+      // Send status directly without 'order' wrapper (confirmed working from web test)
       final data = <String, dynamic>{
-        'order': {
-          'status': newStatus,
-          if (notes != null && notes.isNotEmpty) 'notes': notes,
-        },
+        'status': newStatus,
+        if (notes != null && notes.isNotEmpty) 'notes': notes,
       };
 
       debugPrint('📤 PUT /stores/$storeId/orders/$orderId');
@@ -87,8 +85,16 @@ class OrderRepository {
       );
 
       debugPrint('✅ ${response.statusCode} /stores/$storeId/orders/$orderId');
+      debugPrint('📦 Response data: ${response.data}');
 
       if (response.statusCode == 200) {
+        // Validate response structure
+        if (response.data is Map && response.data['success'] == false) {
+          final errorMessage =
+              response.data['message'] ?? 'Failed to update order status';
+          debugPrint('⚠️ Backend returned success=false: $errorMessage');
+          throw Exception(errorMessage);
+        }
         return response.data;
       }
 
