@@ -1881,6 +1881,7 @@ class _OrdersPageState extends State<OrdersPage> {
               : DateTime.now(),
           variants: item['variants'],
           notes: item['notes'],
+          customerName: orderData['customer_name']?.toString(),
         );
 
         final imageData = await ImagePrinterService.convertCheckerToImage(
@@ -1984,6 +1985,7 @@ class _OrdersPageState extends State<OrdersPage> {
       final orderData = {
         'order_number': orderDetail['order_number'] ?? orderId,
         'table_number': orderDetail['table_number']?.toString() ?? 'N/A',
+        'customer_name': orderDetail['customer_name']?.toString() ?? '',
         'created_at':
             orderDetail['created_at'] ?? DateTime.now().toIso8601String(),
         'items': items.map((item) {
@@ -3338,6 +3340,7 @@ class _OrdersPageState extends State<OrdersPage> {
           orderTime: orderData['created_at'] != null
               ? DateTime.parse(orderData['created_at'].toString())
               : DateTime.now(),
+          customerName: orderData['customer_name']?.toString(),
         );
 
         debugPrint(
@@ -3505,6 +3508,7 @@ class _OrdersPageState extends State<OrdersPage> {
           orderTime: orderTime,
           variants: item['variants'],
           notes: notes,
+          customerName: orderData['customer_name']?.toString(),
         );
 
         itemsToProcess.add({

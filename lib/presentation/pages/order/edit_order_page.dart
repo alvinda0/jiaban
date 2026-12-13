@@ -870,6 +870,7 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
               ? DateTime.parse(_orderDetail!.createdAt)
               : DateTime.now(),
           isAddedItems: true,
+          customerName: _orderDetail?.customerName,
         );
 
         final imageData = await ImagePrinterService.convertCheckerToImage(
@@ -1031,6 +1032,7 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
             variants: itemVariants ?? item.variantNames,
             notes: notes.isNotEmpty ? notes : null,
             isAddedItems: true,
+            customerName: _orderDetail?.customerName,
           );
 
           final imageData = await ImagePrinterService.convertCheckerToImage(

@@ -39,6 +39,7 @@ class CheckerFormatter {
     dynamic variants,
     dynamic notes,
     bool isAddedItems = false,
+    String? customerName,
   }) {
     final buffer = StringBuffer();
 
@@ -77,6 +78,9 @@ class CheckerFormatter {
     line(dashLine);
 
     line('Meja: $tableNumber');
+    if (customerName != null && customerName.isNotEmpty) {
+      line('Nama: $customerName');
+    }
     line('Waktu: $timeFormat');
     line(_padRight(longDash, largeCharWidth));
 
@@ -135,6 +139,7 @@ class CheckerFormatter {
     dynamic variants,
     dynamic notes,
     bool isAddedItems = false,
+    String? customerName,
   }) {
     final buffer = StringBuffer();
 
@@ -167,6 +172,9 @@ class CheckerFormatter {
     buffer.writeln('');
     buffer.writeln(textDoubleSize);
     buffer.writeln('Meja: $tableNumber');
+    if (customerName != null && customerName.isNotEmpty) {
+      buffer.writeln('Nama: $customerName');
+    }
     buffer.writeln('Waktu: $itemCheckerTime');
     buffer.writeln(
       _padRight('==========================================', largeCharWidth),
@@ -227,6 +235,7 @@ class CheckerFormatter {
     required List<Map<String, dynamic>> items,
     required DateTime orderTime,
     bool isAddedItems = false,
+    String? customerName,
   }) {
     final buffer = StringBuffer();
 
@@ -249,6 +258,9 @@ class CheckerFormatter {
     buffer.writeln(textDoubleSize);
     buffer.writeln('$orderNumber');
     buffer.writeln('Meja: $tableNumber');
+    if (customerName != null && customerName.isNotEmpty) {
+      buffer.writeln('Nama: $customerName');
+    }
     final utc7TimeWithMandarin = orderTime.add(const Duration(hours: 7));
     final timeStrWithMandarin = DateFormat('dd/MM/yyyy HH:mm')
         .format(utc7TimeWithMandarin);
@@ -320,6 +332,7 @@ class CheckerFormatter {
     required List<Map<String, dynamic>> items,
     required DateTime orderTime,
     bool isAddedItems = false,
+    String? customerName,
   }) {
     final buffer = StringBuffer();
 
@@ -335,6 +348,9 @@ class CheckerFormatter {
     buffer.writeln(textNormal);
     buffer.writeln('Order : $orderNumber');
     buffer.writeln('Meja  : $tableNumber');
+    if (customerName != null && customerName.isNotEmpty) {
+      buffer.writeln('Nama  : $customerName');
+    }
     final utc7Time = orderTime.add(const Duration(hours: 7));
     final summaryTime = DateFormat('dd/MM/yyyy HH:mm').format(utc7Time);
     buffer.writeln('Waktu : $summaryTime');
