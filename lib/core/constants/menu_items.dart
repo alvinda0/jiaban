@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 
 class MenuItem {
@@ -20,11 +19,7 @@ class MenuItem {
 }
 
 // Role yang mendapatkan akses ke seluruh menu
-const List<String> fullAccessRoles = [
-  'Owner',
-  'Admin',
-  'Superuser',
-];
+const List<String> fullAccessRoles = ['Owner', 'Admin', 'Superuser'];
 
 final List<MenuItem> menuItems = [
   // BUAT PESANAN
@@ -33,13 +28,7 @@ final List<MenuItem> menuItems = [
     label: 'Buat Pesanan',
     icon: Icons.add_shopping_cart,
     path: '/buat-pesanan',
-    roles: [
-      'Owner',
-      'Admin',
-      'Captain',
-      'Waiter',
-      'Superuser',
-    ],
+    roles: ['Owner', 'Admin', 'Captain', 'Waiter', 'Superuser'],
   ),
 
   // MEJA
@@ -48,13 +37,7 @@ final List<MenuItem> menuItems = [
     label: 'Meja',
     icon: Icons.table_bar,
     path: '/operasional/meja',
-    roles: [
-      'Owner',
-      'Admin',
-      'Captain',
-      'Waiter',
-      'Superuser',
-    ],
+    roles: ['Owner', 'Admin', 'Captain', 'Waiter', 'Superuser'],
   ),
 
   // PESANAN
@@ -63,13 +46,7 @@ final List<MenuItem> menuItems = [
     label: 'Pesanan',
     icon: Icons.shopping_cart,
     path: '/operasional/pesanan',
-    roles: [
-      'Owner',
-      'Admin',
-      'Captain',
-      'Waiter',
-      'Superuser',
-    ],
+    roles: ['Owner', 'Admin', 'Captain', 'Waiter', 'Superuser'],
   ),
 
   // PROMO
@@ -78,13 +55,7 @@ final List<MenuItem> menuItems = [
     label: 'Promo',
     icon: Icons.percent,
     path: '/operasional/promo',
-    roles: [
-      'Owner',
-      'Admin',
-      'Captain',
-      'Waiter',
-      'Superuser',
-    ],
+    roles: ['Owner', 'Admin', 'Captain', 'Waiter', 'Superuser'],
   ),
 
   // PRODUK
@@ -93,13 +64,7 @@ final List<MenuItem> menuItems = [
     label: 'Produk',
     icon: Icons.layers,
     path: '/produk-inventori/produk',
-    roles: [
-      'Owner',
-      'Admin',
-      'Captain',
-      'Waiter',
-      'Superuser',
-    ],
+    roles: ['Owner', 'Admin', 'Captain', 'Waiter', 'Superuser'],
   ),
 
   // KATEGORI
@@ -108,13 +73,7 @@ final List<MenuItem> menuItems = [
     label: 'Kategori',
     icon: Icons.category,
     path: '/produk-inventori/kategori',
-    roles: [
-      'Owner',
-      'Admin',
-      'Captain',
-      'Waiter',
-      'Superuser',
-    ],
+    roles: ['Owner', 'Admin', 'Captain', 'Waiter', 'Superuser'],
   ),
 
   // STOK PRODUK
@@ -123,13 +82,7 @@ final List<MenuItem> menuItems = [
     label: 'Stok Produk',
     icon: Icons.inventory,
     path: '/produk-inventori/stock-products',
-    roles: [
-      'Owner',
-      'Admin',
-      'Captain',
-      'Waiter',
-      'Superuser',
-    ],
+    roles: ['Owner', 'Admin', 'Captain', 'Waiter', 'Superuser'],
   ),
 
   // PAJAK
@@ -138,24 +91,25 @@ final List<MenuItem> menuItems = [
     label: 'Aturan Pajak',
     icon: Icons.receipt_long,
     path: '/pengaturan/pajak',
-    roles: [
-      'Owner',
-      'Admin',
-      'Superuser',
-    ],
+    roles: ['Owner', 'Admin', 'Superuser'],
   ),
 
   // PRINTER
   MenuItem(
     id: 'printer',
-    label: 'Printer',
+    label: 'Printer LAN',
     icon: Icons.print,
     path: '/printer',
-    roles: [
-      'Captain',
-      'Admin',
-      'Superuser',
-    ],
+    roles: ['Captain', 'Admin', 'Superuser'],
+  ),
+
+  // BLUETOOTH PRINTER
+  MenuItem(
+    id: 'bluetooth_printer',
+    label: 'Printer Bluetooth',
+    icon: Icons.bluetooth,
+    path: '/bluetooth-printer',
+    roles: ['Captain', 'Admin', 'Superuser'],
   ),
 
   // PIN
@@ -164,10 +118,7 @@ final List<MenuItem> menuItems = [
     label: 'PIN',
     icon: Icons.lock,
     path: '/pin',
-    roles: [
-      'Captain',
-      'Superuser',
-    ],
+    roles: ['Captain', 'Superuser'],
   ),
 ];
 
@@ -190,50 +141,48 @@ List<MenuItem> getFilteredMenuItems(String? userRole) {
     return [];
   }
 
-
   if (hasFullAccess(userRole)) {
     return menuItems;
   }
 
-  return menuItems.where((item) {
-    if (item.roles == null) {
-      return true;
-    }
-
-    final hasAccess = item.roles!.any(
-      (role) => userRole.toLowerCase().contains(
-        role.toLowerCase(),
-      ),
-    );
-
-    return hasAccess;
-  }).map((item) {
-    // Filter submenu berdasarkan role
-    if (item.submenu != null && item.submenu!.isNotEmpty) {
-      final filteredSubmenu = item.submenu!.where((subItem) {
-        if (subItem.roles == null) {
+  return menuItems
+      .where((item) {
+        if (item.roles == null) {
           return true;
         }
 
-        return subItem.roles!.any(
-          (role) => userRole.toLowerCase().contains(
-            role.toLowerCase(),
-          ),
+        final hasAccess = item.roles!.any(
+          (role) => userRole.toLowerCase().contains(role.toLowerCase()),
         );
-      }).toList();
 
-      return MenuItem(
-        id: item.id,
-        label: item.label,
-        icon: item.icon,
-        path: item.path,
-        roles: item.roles,
-        submenu: filteredSubmenu.isEmpty ? null : filteredSubmenu,
-      );
-    }
+        return hasAccess;
+      })
+      .map((item) {
+        // Filter submenu berdasarkan role
+        if (item.submenu != null && item.submenu!.isNotEmpty) {
+          final filteredSubmenu = item.submenu!.where((subItem) {
+            if (subItem.roles == null) {
+              return true;
+            }
 
-    return item;
-  }).toList();
+            return subItem.roles!.any(
+              (role) => userRole.toLowerCase().contains(role.toLowerCase()),
+            );
+          }).toList();
+
+          return MenuItem(
+            id: item.id,
+            label: item.label,
+            icon: item.icon,
+            path: item.path,
+            roles: item.roles,
+            submenu: filteredSubmenu.isEmpty ? null : filteredSubmenu,
+          );
+        }
+
+        return item;
+      })
+      .toList();
 }
 
 // Cek apakah user memiliki akses ke path tertentu
@@ -255,9 +204,7 @@ bool hasAccessToPath(String path, String? userRole) {
       }
 
       return item.roles!.any(
-        (role) => userRole.toLowerCase().contains(
-          role.toLowerCase(),
-        ),
+        (role) => userRole.toLowerCase().contains(role.toLowerCase()),
       );
     }
 
@@ -270,9 +217,7 @@ bool hasAccessToPath(String path, String? userRole) {
           }
 
           return subItem.roles!.any(
-            (role) => userRole.toLowerCase().contains(
-              role.toLowerCase(),
-            ),
+            (role) => userRole.toLowerCase().contains(role.toLowerCase()),
           );
         }
       }

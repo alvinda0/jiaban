@@ -1,6 +1,6 @@
 class ApiConstants {
-  static const String baseUrl = 'https://jiaban-shaokao.onrender.com/api';
-  // static const String baseUrl = 'http://192.168.1.86:3000/api';
+  // static const String baseUrl = 'https://jiaban-shaokao.onrender.com/api';
+  static const String baseUrl = 'http://10.178.108.93:3000/api';
 
   static const String login = '/auth/login';
   static const String me = '/auth/me';

@@ -38,6 +38,7 @@ import 'presentation/pages/categories/categories_page.dart';
 import 'presentation/pages/stock_product/stock_product_page.dart';
 import 'presentation/pages/taxes/taxes_page.dart';
 import 'presentation/pages/printer/printer_page.dart';
+import 'presentation/pages/printer/bluetooth_printer_page.dart';
 import 'presentation/pages/pin/pin_page.dart';
 import 'presentation/pages/placeholder_page.dart';
 
@@ -177,6 +178,8 @@ class _MyAppState extends State<MyApp> {
               AppRoutes.categories: (context) => const CategoriesPage(),
               AppRoutes.taxes: (context) => const TaxesPage(),
               AppRoutes.printer: (context) => const PrinterPage(),
+              AppRoutes.bluetoothPrinter: (context) =>
+                  const BluetoothPrinterPage(),
               AppRoutes.pin: (context) => const PinPage(),
             },
             onGenerateRoute: (settings) {

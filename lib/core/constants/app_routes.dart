@@ -15,6 +15,7 @@ class AppRoutes {
   // Pengaturan
   static const String taxes = '/pengaturan/pajak';
   static const String printer = '/printer';
+  static const String bluetoothPrinter = '/bluetooth-printer';
   static const String pin = '/pin';
 
   static String getTitle(String route) {
@@ -32,6 +33,7 @@ class AppRoutes {
       // Pengaturan
       taxes: 'Aturan Pajak',
       printer: 'Printer LAN',
+      bluetoothPrinter: 'Printer Bluetooth',
       pin: 'PIN Pembatalan',
     };
     return titles[route] ?? 'POS System';

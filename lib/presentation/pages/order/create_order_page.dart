@@ -32,8 +32,11 @@ import '../tables/utils/table_sorter.dart';
 import 'widgets/payment_section_localized.dart';
 import '../../../data/repositories/printer_repository.dart';
 import '../../../core/services/receipt_formatter.dart';
+import '../../../core/services/bluetooth_printer_service.dart';
 import '../../../core/network/dio_client.dart';
 import '../../../data/models/printer/printer_config.dart';
+
+import 'dart:typed_data';
 
 class CreateOrderPage extends StatefulWidget {
   const CreateOrderPage({super.key});
@@ -967,9 +970,32 @@ class _CreateOrderPageState extends State<CreateOrderPage> {
 
       // Get cashier printer
       final cashierPrinter = await printerRepo.getCashierPrinter();
-      if (cashierPrinter == null || !cashierPrinter.isEnabled) {
+      if (cashierPrinter == null) {
         debugPrint('⚠️ Cashier printer tidak tersedia');
         return;
+      }
+
+      // Check if enabled (support both PrinterConfig and Map)
+      bool isEnabled = false;
+      if (cashierPrinter is PrinterConfig) {
+        isEnabled = cashierPrinter.isEnabled;
+      } else if (cashierPrinter is Map) {
+        isEnabled =
+            cashierPrinter['isEnabled'] == true ||
+            cashierPrinter['isEnabled'] == 1;
+      }
+
+      if (!isEnabled) {
+        debugPrint('⚠️ Cashier printer tidak aktif');
+        return;
+      }
+
+      // Get printer name
+      String printerName = '';
+      if (cashierPrinter is PrinterConfig) {
+        printerName = cashierPrinter.name;
+      } else if (cashierPrinter is Map) {
+        printerName = cashierPrinter['name'] ?? 'Cashier Printer';
       }
 
       // Get store details for receipt header
@@ -1165,19 +1191,15 @@ class _CreateOrderPageState extends State<CreateOrderPage> {
         final data = await _textToPrinterBytesWithImage(receiptText);
 
         // Send to printer
-        debugPrint(
-          '🖨️ [PAYMENT RECEIPT] Sending to ${cashierPrinter.name}...',
-        );
-        final success = await _sendToKitchenPrinter(cashierPrinter, data);
+        debugPrint('🖨️ [PAYMENT RECEIPT] Sending to $printerName...');
+        final success = await _sendToPrinter(cashierPrinter, data);
 
         if (success) {
           debugPrint(
-            '✅ [PAYMENT RECEIPT] Printed successfully to ${cashierPrinter.name}',
+            '✅ [PAYMENT RECEIPT] Printed successfully to $printerName',
           );
         } else {
-          debugPrint(
-            '❌ [PAYMENT RECEIPT] Failed to print to ${cashierPrinter.name}',
-          );
+          debugPrint('❌ [PAYMENT RECEIPT] Failed to print to $printerName');
         }
       } catch (e) {
         debugPrint('⚠️ Could not fetch order details: $e');
@@ -1227,6 +1249,51 @@ class _CreateOrderPageState extends State<CreateOrderPage> {
     } finally {
       socket?.destroy();
     }
+  }
+
+  /// Universal send to printer - support both LAN and Bluetooth
+  Future<bool> _sendToPrinter(dynamic printer, List<int> data) async {
+    // Check if Bluetooth printer
+    if (PrinterRepository.isBluetoothPrinter(printer)) {
+      final address = PrinterRepository.getPrinterAddress(printer);
+      if (address == null) {
+        debugPrint('❌ [BT ERROR] Bluetooth address is null');
+        return false;
+      }
+
+      final printerName = printer is Map
+          ? (printer['name'] ?? 'BT Printer')
+          : 'BT Printer';
+
+      debugPrint('📶 [BLUETOOTH] Sending to $printerName at $address');
+      debugPrint('📶 [BLUETOOTH] Sending ${data.length} bytes...');
+
+      try {
+        final success = await BluetoothPrinterService.printRawBytes(
+          address: address,
+          data: Uint8List.fromList(data),
+        );
+
+        if (success) {
+          debugPrint('📶 [BLUETOOTH] ✅ Data sent successfully');
+        } else {
+          debugPrint('❌ [BLUETOOTH ERROR] Failed to send data');
+        }
+
+        return success;
+      } catch (e) {
+        debugPrint('❌ [BLUETOOTH ERROR] Error sending to $printerName: $e');
+        return false;
+      }
+    }
+
+    // LAN Printer
+    if (printer is PrinterConfig) {
+      return await _sendToKitchenPrinter(printer, data);
+    }
+
+    debugPrint('❌ [PRINTER ERROR] Unknown printer type');
+    return false;
   }
 
   /// Convert text ke bytes untuk thermal printer (ESC/POS commands) - async version with image support
