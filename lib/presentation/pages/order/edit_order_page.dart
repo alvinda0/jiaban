@@ -260,11 +260,8 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
           .replaceAll(RegExp(r'\n?\[(?:CANCELLED|QTY REDUCED).*?\].*'), '')
           .trim();
 
-      var key = _generateCartKey(product.id, variants);
-      final existing = _cart[key];
-      if (existing != null && existing.note != cleanNote) {
-        key = '$key|$cleanNote'; // note beda -> baris terpisah
-      }
+      // Generate cart key with note included
+      var key = _generateCartKey(product.id, variants, cleanNote);
 
       if (_cart.containsKey(key)) {
         _cart[key]!.quantity += item.quantity;
@@ -461,10 +458,27 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
   // CART
   // ---------------------------------------------------------------------------
 
-  String _generateCartKey(String productId, Map<String, String>? v) {
-    if (v == null || v.isEmpty) return productId;
-    final keys = v.keys.toList()..sort();
-    return '${productId}_${keys.map((k) => '$k:${v[k]}').join('|')}';
+  String _generateCartKey(
+    String productId,
+    Map<String, String>? v,
+    String note,
+  ) {
+    final buffer = StringBuffer(productId);
+
+    // Add variants to key if present
+    if (v != null && v.isNotEmpty) {
+      final keys = v.keys.toList()..sort();
+      final variantString = keys.map((k) => '$k:${v[k]}').join('|');
+      buffer.write('_v:$variantString');
+    }
+
+    // Add note to key (normalized to handle empty string vs null)
+    final normalizedNote = note.trim();
+    if (normalizedNote.isNotEmpty) {
+      buffer.write('_n:$normalizedNote');
+    }
+
+    return buffer.toString();
   }
 
   void _addToCart(Product product, {Map<String, String>? selectedVariants}) {
@@ -480,11 +494,14 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
       return;
     }
 
-    final key = _generateCartKey(product.id, selectedVariants);
+    // Generate cart key with empty note initially (item tanpa notes)
+    final key = _generateCartKey(product.id, selectedVariants, '');
     setState(() {
       if (_cart.containsKey(key)) {
+        // Item dengan product dan variant yang sama, tanpa notes -> increment quantity
         _cart[key]!.quantity++;
       } else {
+        // Item baru tanpa notes
         _cart[key] = CartItem(
           product: product,
           selectedVariants: selectedVariants,
@@ -537,7 +554,45 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
               ),
               ElevatedButton(
                 onPressed: () {
-                  setState(() => cartItem.note = noteController.text);
+                  final newNote = noteController.text.trim();
+                  final oldNote = cartItem.note.trim();
+
+                  // Jika notes berubah, maka perlu regenerate cart key
+                  if (newNote != oldNote) {
+                    setState(() {
+                      // Find old cart key
+                      String? oldCartKey;
+                      for (var entry in _cart.entries) {
+                        if (entry.value == cartItem) {
+                          oldCartKey = entry.key;
+                          break;
+                        }
+                      }
+
+                      if (oldCartKey != null) {
+                        // Remove old entry
+                        _cart.remove(oldCartKey);
+
+                        // Generate new cart key with new note
+                        final newCartKey = _generateCartKey(
+                          cartItem.product.id,
+                          cartItem.selectedVariants,
+                          newNote,
+                        );
+
+                        // Check if item with same product, variant, and note already exists
+                        if (_cart.containsKey(newCartKey)) {
+                          // Merge quantities
+                          _cart[newCartKey]!.quantity += cartItem.quantity;
+                        } else {
+                          // Create new entry with new note
+                          cartItem.note = newNote;
+                          _cart[newCartKey] = cartItem;
+                        }
+                      }
+                    });
+                  }
+
                   Navigator.pop(dialogContext);
                 },
                 style: ElevatedButton.styleFrom(

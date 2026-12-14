@@ -340,21 +340,32 @@ class _CreateOrderPageState extends State<CreateOrderPage> {
     }
   }
 
-  // Helper to generate unique cart key from product and variants
+  // Helper to generate unique cart key from product, variants, and notes
+  // Items with different notes should be separate cart entries
   String _generateCartKey(
     String productId,
     Map<String, String>? selectedVariants,
+    String note,
   ) {
-    if (selectedVariants == null || selectedVariants.isEmpty) {
-      return productId;
+    final buffer = StringBuffer(productId);
+
+    // Add variants to key if present
+    if (selectedVariants != null && selectedVariants.isNotEmpty) {
+      // Sort keys to ensure consistent key generation
+      final sortedKeys = selectedVariants.keys.toList()..sort();
+      final variantString = sortedKeys
+          .map((k) => '${k}:${selectedVariants[k]}')
+          .join('|');
+      buffer.write('_v:$variantString');
     }
 
-    // Sort keys to ensure consistent key generation
-    final sortedKeys = selectedVariants.keys.toList()..sort();
-    final variantString = sortedKeys
-        .map((k) => '${k}:${selectedVariants[k]}')
-        .join('|');
-    return '${productId}_$variantString';
+    // Add note to key (normalized to handle empty string vs null)
+    final normalizedNote = note.trim();
+    if (normalizedNote.isNotEmpty) {
+      buffer.write('_n:$normalizedNote');
+    }
+
+    return buffer.toString();
   }
 
   void _addToCart(Product product, {Map<String, String>? selectedVariants}) {
@@ -368,12 +379,15 @@ class _CreateOrderPageState extends State<CreateOrderPage> {
       return;
     }
 
-    final cartKey = _generateCartKey(product.id, selectedVariants);
+    // Generate cart key with empty note initially (item tanpa notes)
+    final cartKey = _generateCartKey(product.id, selectedVariants, '');
 
     setState(() {
       if (_cart.containsKey(cartKey)) {
+        // Item dengan product dan variant yang sama, tanpa notes -> increment quantity
         _cart[cartKey]!.quantity++;
       } else {
+        // Item baru tanpa notes
         _cart[cartKey] = CartItem(
           product: product,
           selectedVariants: selectedVariants,
@@ -627,9 +641,45 @@ class _CreateOrderPageState extends State<CreateOrderPage> {
           ),
           ElevatedButton(
             onPressed: () {
-              setState(() {
-                cartItem.note = noteController.text;
-              });
+              final newNote = noteController.text.trim();
+              final oldNote = cartItem.note.trim();
+
+              // Jika notes berubah, maka perlu regenerate cart key
+              if (newNote != oldNote) {
+                setState(() {
+                  // Find old cart key
+                  String? oldCartKey;
+                  for (var entry in _cart.entries) {
+                    if (entry.value == cartItem) {
+                      oldCartKey = entry.key;
+                      break;
+                    }
+                  }
+
+                  if (oldCartKey != null) {
+                    // Remove old entry
+                    _cart.remove(oldCartKey);
+
+                    // Generate new cart key with new note
+                    final newCartKey = _generateCartKey(
+                      cartItem.product.id,
+                      cartItem.selectedVariants,
+                      newNote,
+                    );
+
+                    // Check if item with same product, variant, and note already exists
+                    if (_cart.containsKey(newCartKey)) {
+                      // Merge quantities
+                      _cart[newCartKey]!.quantity += cartItem.quantity;
+                    } else {
+                      // Create new entry with new note
+                      cartItem.note = newNote;
+                      _cart[newCartKey] = cartItem;
+                    }
+                  }
+                });
+              }
+
               Navigator.pop(context);
             },
             style: ElevatedButton.styleFrom(
