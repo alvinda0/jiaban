@@ -310,6 +310,19 @@ class CheckerFormatter {
         }
         buffer.writeln(textNormal);
       }
+
+      // Add notes @ large font jika ada
+      if (item['notes'] != null && item['notes'].toString().isNotEmpty) {
+        buffer.writeln(textLargeSize);
+        final noteLines = _wrapText(
+          'Catatan: ${item['notes']}',
+          largeCharWidth - 2,
+        );
+        for (final line in noteLines) {
+          buffer.writeln(_padRight(line, largeCharWidth));
+        }
+        buffer.writeln(textNormal);
+      }
     }
 
     // Footer @ large font
@@ -393,6 +406,13 @@ class CheckerFormatter {
             }
           }
         }
+        buffer.writeln(textNormal);
+      }
+
+      // Add notes jika ada - large font
+      if (item['notes'] != null && item['notes'].toString().isNotEmpty) {
+        buffer.writeln(textLargeSize);
+        buffer.writeln(_padRight('Catatan: ${item['notes']}', largeCharWidth));
         buffer.writeln(textNormal);
       }
     }
