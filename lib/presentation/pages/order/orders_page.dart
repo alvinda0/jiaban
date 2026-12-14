@@ -3324,6 +3324,7 @@ class _OrdersPageState extends State<OrdersPage> {
           'product_name': item['product_name'] ?? 'Unknown',
           'qty': item['qty'] ?? 0,
           'variants': item['variants'] ?? [],
+          'notes': item['notes'],
         };
       }).toList();
 

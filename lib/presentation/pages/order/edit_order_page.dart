@@ -890,6 +890,7 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
             'product_name': item.productName,
             'qty': item.quantity,
             'variants': item.variantNames ?? [],
+            'notes': item.note,
           };
         }).toList();
       }
@@ -907,6 +908,7 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
               'product_name': item['product_name'] ?? 'Unknown',
               'qty': item['qty'] ?? 0,
               'variants': item['variants'] ?? [],
+              'notes': item['notes'],
             };
           }
           return {
@@ -914,6 +916,7 @@ class _PaymentOrderPageState extends State<PaymentOrderPage> {
             'product_name': 'Unknown',
             'qty': 0,
             'variants': [],
+            'notes': null,
           };
         }).toList();
 
