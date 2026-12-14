@@ -1301,6 +1301,48 @@ Widget _buildItemRowReal(
                     '${item.quantity} x ${currencyFormat.format(item.unitPrice)}',
                     style: TextStyle(fontSize: 12, color: Colors.grey[600]),
                   ),
+                  // Display notes if available
+                  if (item.note.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Icon(Icons.note, size: 12, color: Colors.orange[700]),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            item.note,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: Colors.orange[700],
+                              fontWeight: FontWeight.w500,
+                            ),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ] else ...[
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.note_outlined,
+                          size: 12,
+                          color: Colors.grey[400],
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          '-',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: Colors.grey[400],
+                            fontStyle: FontStyle.italic,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                   if (isCancelled)
                     Container(
                       margin: const EdgeInsets.only(top: 4),
