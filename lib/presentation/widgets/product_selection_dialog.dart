@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
+
 import '../../data/models/product/product_response.dart';
 import '../bloc/product/product_bloc.dart';
 import '../bloc/product/product_event.dart';
@@ -30,7 +31,6 @@ class _ProductSelectionDialogState extends State<ProductSelectionDialog> {
   void initState() {
     super.initState();
     _tempSelectedIds.addAll(widget.selectedProductIds);
-    // Load products on first open
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadProducts();
     });
@@ -43,16 +43,17 @@ class _ProductSelectionDialogState extends State<ProductSelectionDialog> {
   }
 
   void _loadProducts() {
-    context.read<ProductBloc>().add(LoadProducts(
-      page: _currentPage,
-      search: _searchQuery,
-    ));
+    context.read<ProductBloc>().add(
+      LoadProducts(page: _currentPage, search: _searchQuery),
+    );
   }
 
   void _applySearch() {
     setState(() {
       _currentPage = 1;
-      _searchQuery = _searchController.text.isEmpty ? null : _searchController.text;
+      _searchQuery = _searchController.text.isEmpty
+          ? null
+          : _searchController.text;
     });
     _loadProducts();
   }
@@ -92,7 +93,11 @@ class _ProductSelectionDialogState extends State<ProductSelectionDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final currencyFormat = NumberFormat.currency(locale: 'id_ID', symbol: 'Rp ', decimalDigits: 0);
+    final currencyFormat = NumberFormat.currency(
+      locale: 'id_ID',
+      symbol: 'Rp ',
+      decimalDigits: 0,
+    );
 
     return Dialog(
       child: SizedBox(
@@ -135,7 +140,7 @@ class _ProductSelectionDialogState extends State<ProductSelectionDialog> {
                 ],
               ),
             ),
-            
+
             // Search Section
             Container(
               padding: const EdgeInsets.all(16),
@@ -148,10 +153,15 @@ class _ProductSelectionDialogState extends State<ProductSelectionDialog> {
                       decoration: InputDecoration(
                         hintText: 'Cari produk...',
                         prefixIcon: const Icon(Icons.search),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
                         filled: true,
                         fillColor: Colors.white,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
                       ),
                       onSubmitted: (_) => _applySearch(),
                     ),
@@ -182,9 +192,16 @@ class _ProductSelectionDialogState extends State<ProductSelectionDialog> {
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            Icon(Icons.inventory_2_outlined, size: 64, color: Colors.grey[400]),
+                            Icon(
+                              Icons.inventory_2_outlined,
+                              size: 64,
+                              color: Colors.grey[400],
+                            ),
                             const SizedBox(height: 16),
-                            Text('Tidak ada produk ditemukan', style: TextStyle(color: Colors.grey[600])),
+                            Text(
+                              'Tidak ada produk ditemukan',
+                              style: TextStyle(color: Colors.grey[600]),
+                            ),
                           ],
                         ),
                       );
@@ -194,14 +211,21 @@ class _ProductSelectionDialogState extends State<ProductSelectionDialog> {
                       children: [
                         // Bulk Actions
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 8,
+                          ),
                           decoration: BoxDecoration(
                             color: Colors.grey[50],
-                            border: Border(bottom: BorderSide(color: Colors.grey[300]!)),
+                            border: Border(
+                              bottom: BorderSide(color: Colors.grey[300]!),
+                            ),
                           ),
                           child: Row(
                             children: [
-                              Text('${state.products.length} produk ditampilkan'),
+                              Text(
+                                '${state.products.length} produk ditampilkan',
+                              ),
                               const Spacer(),
                               TextButton.icon(
                                 onPressed: () => _selectAll(state.products),
@@ -217,42 +241,65 @@ class _ProductSelectionDialogState extends State<ProductSelectionDialog> {
                             ],
                           ),
                         ),
-                        
+
                         // Product List
                         Expanded(
                           child: ListView.builder(
                             itemCount: state.products.length,
                             itemBuilder: (context, index) {
                               final product = state.products[index];
-                              final isSelected = _tempSelectedIds.contains(product.id);
-                              
+                              final isSelected = _tempSelectedIds.contains(
+                                product.id,
+                              );
+
                               return Container(
                                 decoration: BoxDecoration(
-                                  border: Border(bottom: BorderSide(color: Colors.grey[200]!)),
+                                  border: Border(
+                                    bottom: BorderSide(
+                                      color: Colors.grey[200]!,
+                                    ),
+                                  ),
                                 ),
                                 child: CheckboxListTile(
                                   value: isSelected,
-                                  onChanged: (_) => _toggleProductSelection(product.id),
+                                  onChanged: (_) =>
+                                      _toggleProductSelection(product.id),
                                   title: Text(
                                     product.name,
-                                    style: const TextStyle(fontWeight: FontWeight.bold),
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                    ),
                                   ),
                                   subtitle: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
-                                      Text((product.description?.isNotEmpty ?? false) ? product.description! : 'Tidak ada deskripsi'),
+                                      Text(
+                                        (product.description?.isNotEmpty ??
+                                                false)
+                                            ? product.description!
+                                            : 'Tidak ada deskripsi',
+                                      ),
                                       const SizedBox(height: 4),
                                       Row(
                                         children: [
                                           Container(
-                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 8,
+                                              vertical: 2,
+                                            ),
                                             decoration: BoxDecoration(
                                               color: Colors.blue[50],
-                                              borderRadius: BorderRadius.circular(4),
-                                              border: Border.all(color: Colors.blue[200]!),
+                                              borderRadius:
+                                                  BorderRadius.circular(4),
+                                              border: Border.all(
+                                                color: Colors.blue[200]!,
+                                              ),
                                             ),
                                             child: Text(
-                                              product.categoryName.isNotEmpty ? product.categoryName : 'Tanpa Kategori',
+                                              product.categoryName.isNotEmpty
+                                                  ? product.categoryName
+                                                  : 'Tanpa Kategori',
                                               style: const TextStyle(
                                                 fontSize: 11,
                                                 color: Colors.blue,
@@ -261,7 +308,9 @@ class _ProductSelectionDialogState extends State<ProductSelectionDialog> {
                                           ),
                                           const SizedBox(width: 8),
                                           Text(
-                                            currencyFormat.format(product.basePrice),
+                                            currencyFormat.format(
+                                              product.basePrice,
+                                            ),
                                             style: const TextStyle(
                                               fontWeight: FontWeight.bold,
                                               color: Colors.green,
@@ -280,30 +329,42 @@ class _ProductSelectionDialogState extends State<ProductSelectionDialog> {
                                     ),
                                     child: product.imageUrl.isNotEmpty
                                         ? ClipRRect(
-                                            borderRadius: BorderRadius.circular(8),
+                                            borderRadius: BorderRadius.circular(
+                                              8,
+                                            ),
                                             child: Image.network(
                                               product.imageUrl,
                                               fit: BoxFit.cover,
-                                              errorBuilder: (context, error, stackTrace) {
-                                                return const Icon(Icons.image_not_supported, color: Colors.grey);
-                                              },
+                                              errorBuilder:
+                                                  (context, error, stackTrace) {
+                                                    return const Icon(
+                                                      Icons.image_not_supported,
+                                                      color: Colors.grey,
+                                                    );
+                                                  },
                                             ),
                                           )
-                                        : const Icon(Icons.inventory_2, color: Colors.grey),
+                                        : const Icon(
+                                            Icons.inventory_2,
+                                            color: Colors.grey,
+                                          ),
                                   ),
-                                  controlAffinity: ListTileControlAffinity.leading,
+                                  controlAffinity:
+                                      ListTileControlAffinity.leading,
                                 ),
                               );
                             },
                           ),
                         ),
-                        
+
                         // Show total
                         Container(
                           padding: const EdgeInsets.all(16),
                           decoration: BoxDecoration(
                             color: Colors.white,
-                            border: Border(top: BorderSide(color: Colors.grey[300]!)),
+                            border: Border(
+                              top: BorderSide(color: Colors.grey[300]!),
+                            ),
                           ),
                           child: Text(
                             'Total: ${state.products.length} produk',
@@ -317,11 +378,18 @@ class _ProductSelectionDialogState extends State<ProductSelectionDialog> {
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          const Icon(Icons.error_outline, size: 64, color: Colors.red),
+                          const Icon(
+                            Icons.error_outline,
+                            size: 64,
+                            color: Colors.red,
+                          ),
                           const SizedBox(height: 16),
                           Text(state.message),
                           const SizedBox(height: 16),
-                          ElevatedButton(onPressed: _loadProducts, child: const Text('Retry')),
+                          ElevatedButton(
+                            onPressed: _loadProducts,
+                            child: const Text('Retry'),
+                          ),
                         ],
                       ),
                     );
