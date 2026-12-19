@@ -502,10 +502,24 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
         discountRate: 0, // No recalculation needed
         discountAmount: split.discountAmount.toInt(), // Discount from split
         taxRate: 0, // No recalculation needed
-        taxAmount:
-            split.serviceChargeAmount.toInt() +
-            split.taxAmount.toInt(), // SC + Tax from split
-        taxes: [], // Keep empty - we'll display manually
+        taxAmount: split.serviceChargeAmount.toInt() + split.taxAmount.toInt(),
+        // ✅ FIX: Populate taxes array for payment modal to calculate SC and Tax correctly
+        taxes: [
+          TaxItem(
+            name: 'SC',
+            rate:
+                widget.serviceChargeRate *
+                100, // Convert to percentage (e.g., 0.05 -> 5)
+            amount: split.serviceChargeAmount.toInt(),
+          ),
+          TaxItem(
+            name: 'PB1',
+            rate:
+                widget.taxRate *
+                100, // Convert to percentage (e.g., 0.10 -> 10)
+            amount: split.taxAmount.toInt(),
+          ),
+        ],
         adjustmentAmount: 0, // No adjustment for split bills
         totalAmount: split.amount.toInt(), // This is what we pay
         notes: 'Split Bill: ${split.name}',
@@ -532,16 +546,118 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
           );
         },
         onPaymentSuccess: (method, amount, received, changeAmount) async {
-          debugPrint('✅ Payment success callback triggered - printing receipt');
+          debugPrint('✅ Payment success callback triggered');
+
           try {
-            await _printReceiptForBill(
-              split,
-              method,
-              tenderedAmount: received,
-              changeAmount: changeAmount,
+            // ✅ FETCH UPDATED BILL DATA FROM API BEFORE PRINTING
+            debugPrint('🔄 Fetching updated bill data from API...');
+            final detailResponse = await widget.repository.getOrderDetail(
+              widget.orderDetail.id,
             );
+
+            if (detailResponse['success'] == true &&
+                detailResponse['data'] != null) {
+              final data = detailResponse['data'] as Map<String, dynamic>;
+              final bills = data['bills'] as List<dynamic>?;
+
+              if (bills != null && bills.isNotEmpty) {
+                // Find the updated bill data
+                final updatedBillData = bills.firstWhere(
+                  (b) => b['id'] == split.id,
+                  orElse: () => null,
+                );
+
+                if (updatedBillData != null) {
+                  debugPrint('✅ Found updated bill data from API');
+
+                  // Parse updated amounts
+                  int parseAmount(dynamic value) {
+                    if (value == null) return 0;
+                    if (value is num) return value.toInt();
+                    if (value is String) {
+                      final doubleValue = double.tryParse(value);
+                      return doubleValue?.toInt() ?? 0;
+                    }
+                    return 0;
+                  }
+
+                  // Create updated split model with fresh data from API
+                  final updatedSplit = SplitBillModel(
+                    id: updatedBillData['id'] ?? split.id,
+                    name: updatedBillData['label'] ?? split.name,
+                    status: updatedBillData['status'] ?? split.status,
+                    subtotal: parseAmount(updatedBillData['subtotal']),
+                    discountAmount: parseAmount(
+                      updatedBillData['discount_total'],
+                    ),
+                    serviceChargeAmount: parseAmount(
+                      updatedBillData['service_charge_total'],
+                    ),
+                    taxAmount: parseAmount(updatedBillData['tax_total']),
+                    amount: parseAmount(updatedBillData['grand_total']),
+                    paidAmount: parseAmount(updatedBillData['paid_total']),
+                    complimentary: split.complimentary,
+                    notes: split.notes,
+                    items: split.items, // Keep existing items
+                    payments: split.payments, // Keep existing payments
+                  );
+
+                  debugPrint('💰 Updated bill amounts from API:');
+                  debugPrint('   Subtotal: ${updatedSplit.subtotal}');
+                  debugPrint('   Discount: ${updatedSplit.discountAmount}');
+                  debugPrint('   SC: ${updatedSplit.serviceChargeAmount}');
+                  debugPrint('   Tax: ${updatedSplit.taxAmount}');
+                  debugPrint('   Total: ${updatedSplit.amount}');
+
+                  // Print receipt with UPDATED data
+                  await _printReceiptForBill(
+                    updatedSplit,
+                    method,
+                    tenderedAmount: received,
+                    changeAmount: changeAmount,
+                  );
+                } else {
+                  debugPrint(
+                    '⚠️ Bill not found in API response, using original data',
+                  );
+                  await _printReceiptForBill(
+                    split,
+                    method,
+                    tenderedAmount: received,
+                    changeAmount: changeAmount,
+                  );
+                }
+              } else {
+                debugPrint('⚠️ No bills in API response, using original data');
+                await _printReceiptForBill(
+                  split,
+                  method,
+                  tenderedAmount: received,
+                  changeAmount: changeAmount,
+                );
+              }
+            } else {
+              debugPrint('⚠️ API fetch failed, using original data');
+              await _printReceiptForBill(
+                split,
+                method,
+                tenderedAmount: received,
+                changeAmount: changeAmount,
+              );
+            }
           } catch (e) {
-            debugPrint('⚠️ Print failed: $e');
+            debugPrint('⚠️ Error fetching updated data: $e');
+            // Fallback: print with original data
+            try {
+              await _printReceiptForBill(
+                split,
+                method,
+                tenderedAmount: received,
+                changeAmount: changeAmount,
+              );
+            } catch (printError) {
+              debugPrint('⚠️ Print failed: $printError');
+            }
           }
 
           // After payment success and print, close the split bill dialog and reload
@@ -715,36 +831,57 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
 
       // Convert split bill items to CartItemData
       final cartItems = <CartItemData>[];
-      for (final splitItem in split.items) {
-        // Try to find the corresponding item in orderDetail for variants
-        OrderDetailItem? orderItem;
-        try {
-          orderItem = widget.orderDetail.items.firstWhere(
-            (item) => item.id.toString() == splitItem.orderDetailId,
-          );
-        } catch (e) {
-          // Item not found - use splitItem data instead
-          debugPrint(
-            '⚠️ Item not found in orderDetail: ${splitItem.orderDetailId}',
-          );
-          orderItem = null;
-        }
 
-        // Add item to cart - prefer orderItem for product name, fallback to splitItem
-        final productName =
-            orderItem?.productName ?? splitItem.productName ?? 'Unknown Item';
-
-        cartItems.add(
-          CartItemData(
-            name: productName,
-            quantity: splitItem.quantity,
-            price: splitItem.unitPrice.toDouble(),
-            variants: orderItem?.variants
-                ?.map((v) => {'option_name': '${v.groupName}: ${v.optionName}'})
-                .toList(),
-          ),
+      // ✅ FIX: Only add items if split has items (Per Item mode)
+      // For Per Amount mode, split.items is empty, so we don't show detailed items
+      if (split.items.isNotEmpty) {
+        debugPrint(
+          '📄 Adding ${split.items.length} items to receipt (Per Item mode)',
         );
+        for (final splitItem in split.items) {
+          // Try to find the corresponding item in orderDetail for variants
+          OrderDetailItem? orderItem;
+          try {
+            orderItem = widget.orderDetail.items.firstWhere(
+              (item) => item.id.toString() == splitItem.orderDetailId,
+            );
+          } catch (e) {
+            // Item not found - use splitItem data instead
+            debugPrint(
+              '⚠️ Item not found in orderDetail: ${splitItem.orderDetailId}',
+            );
+            orderItem = null;
+          }
+
+          // Add item to cart - prefer orderItem for product name, fallback to splitItem
+          final productName =
+              orderItem?.productName ?? splitItem.productName ?? 'Unknown Item';
+
+          cartItems.add(
+            CartItemData(
+              name: productName,
+              quantity: splitItem.quantity,
+              price: splitItem.unitPrice.toDouble(),
+              variants: orderItem?.variants
+                  ?.map(
+                    (v) => {'option_name': '${v.groupName}: ${v.optionName}'},
+                  )
+                  .toList(),
+            ),
+          );
+        }
+      } else {
+        debugPrint('💰 No items to add - Per Amount mode (split nominal)');
       }
+
+      // Debug: Log split bill details before printing
+      debugPrint('🖨️ [RECEIPT DEBUG] Printing bill for ${split.name}');
+      debugPrint('   Subtotal: ${split.subtotal}');
+      debugPrint('   Discount: ${split.discountAmount}');
+      debugPrint('   SC: ${split.serviceChargeAmount}');
+      debugPrint('   Tax: ${split.taxAmount}');
+      debugPrint('   Total: ${split.amount}');
+      debugPrint('   Items count: ${cartItems.length}');
 
       // Format payment receipt using ReceiptFormatter with detailed items
       final receiptText = ReceiptFormatter.formatPaymentReceipt(
@@ -823,36 +960,57 @@ class _SplitBillDialogState extends State<SplitBillDialog> {
 
       // Convert split bill items to CartItemData
       final cartItems = <CartItemData>[];
-      for (final splitItem in split.items) {
-        // Try to find the corresponding item in orderDetail for variants
-        OrderDetailItem? orderItem;
-        try {
-          orderItem = widget.orderDetail.items.firstWhere(
-            (item) => item.id.toString() == splitItem.orderDetailId,
-          );
-        } catch (e) {
-          // Item not found - use splitItem data instead
-          debugPrint(
-            '⚠️ Item not found in orderDetail: ${splitItem.orderDetailId}',
-          );
-          orderItem = null;
-        }
 
-        // Add item to cart - prefer orderItem for product name, fallback to splitItem
-        final productName =
-            orderItem?.productName ?? splitItem.productName ?? 'Unknown Item';
-
-        cartItems.add(
-          CartItemData(
-            name: productName,
-            quantity: splitItem.quantity,
-            price: splitItem.unitPrice.toDouble(),
-            variants: orderItem?.variants
-                ?.map((v) => {'option_name': '${v.groupName}: ${v.optionName}'})
-                .toList(),
-          ),
+      // ✅ FIX: Only add items if split has items (Per Item mode)
+      // For Per Amount mode, split.items is empty, so we don't show detailed items
+      if (split.items.isNotEmpty) {
+        debugPrint(
+          '📄 Adding ${split.items.length} items to receipt (Per Item mode)',
         );
+        for (final splitItem in split.items) {
+          // Try to find the corresponding item in orderDetail for variants
+          OrderDetailItem? orderItem;
+          try {
+            orderItem = widget.orderDetail.items.firstWhere(
+              (item) => item.id.toString() == splitItem.orderDetailId,
+            );
+          } catch (e) {
+            // Item not found - use splitItem data instead
+            debugPrint(
+              '⚠️ Item not found in orderDetail: ${splitItem.orderDetailId}',
+            );
+            orderItem = null;
+          }
+
+          // Add item to cart - prefer orderItem for product name, fallback to splitItem
+          final productName =
+              orderItem?.productName ?? splitItem.productName ?? 'Unknown Item';
+
+          cartItems.add(
+            CartItemData(
+              name: productName,
+              quantity: splitItem.quantity,
+              price: splitItem.unitPrice.toDouble(),
+              variants: orderItem?.variants
+                  ?.map(
+                    (v) => {'option_name': '${v.groupName}: ${v.optionName}'},
+                  )
+                  .toList(),
+            ),
+          );
+        }
+      } else {
+        debugPrint('💰 No items to add - Per Amount mode (split nominal)');
       }
+
+      // Debug: Log split bill details before printing
+      debugPrint('🖨️ [RECEIPT DEBUG] Printing receipt for ${split.name}');
+      debugPrint('   Subtotal: ${split.subtotal}');
+      debugPrint('   Discount: ${split.discountAmount}');
+      debugPrint('   SC: ${split.serviceChargeAmount}');
+      debugPrint('   Tax: ${split.taxAmount}');
+      debugPrint('   Total: ${split.amount}');
+      debugPrint('   Items count: ${cartItems.length}');
 
       // Format payment receipt using ReceiptFormatter with detailed items
       final receiptText = ReceiptFormatter.formatPaymentReceipt(

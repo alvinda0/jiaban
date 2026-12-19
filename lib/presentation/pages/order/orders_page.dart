@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:intl/intl.dart';
 import 'package:image/image.dart' as img;
@@ -697,6 +698,49 @@ class _OrdersPageState extends State<OrdersPage> {
     if (result == true) _loadOrders();
   }
 
+  Future<int> _sendJobsToPrinter(PrinterConfig printer, List<List<int>> jobs) {
+    return _withPrinterLock<int>(printer, () async {
+      final port = int.tryParse(printer.port) ?? 9100;
+      Socket? socket;
+      int sent = 0;
+      try {
+        socket = await Socket.connect(
+          printer.ip,
+          port,
+          timeout: const Duration(seconds: 5),
+        );
+        socket.setOption(SocketOption.tcpNoDelay, true);
+
+        const chunkSize = 2048;
+        for (final data in jobs) {
+          for (var i = 0; i < data.length; i += chunkSize) {
+            final end = math.min(i + chunkSize, data.length);
+            socket.add(data.sublist(i, end));
+            await socket.flush();
+            await Future.delayed(const Duration(milliseconds: 5));
+          }
+          sent++;
+          // jeda proporsional ukuran data (gambar besar = butuh waktu cetak lebih lama)
+          await Future.delayed(Duration(milliseconds: 400 + data.length ~/ 80));
+        }
+        await Future.delayed(const Duration(milliseconds: 500));
+        await socket.close();
+      } catch (e) {
+        debugPrint(
+          '❌ [SOCKET BATCH] ${printer.name}: $e (terkirim $sent/${jobs.length})',
+        );
+      } finally {
+        socket?.destroy();
+      }
+      return sent;
+    });
+  }
+
+  Future<bool> _sendToKitchenPrinter(
+    PrinterConfig printer,
+    List<int> data,
+  ) async => (await _sendJobsToPrinter(printer, [data])) == 1;
+
   Future<void> _openPaymentModal(String orderId) async {
     try {
       // Ambil detail order dulu
@@ -1141,6 +1185,16 @@ class _OrdersPageState extends State<OrdersPage> {
                 );
               }).toList();
             }
+
+            // Debug: Log bill amounts
+            debugPrint('💰 Bill amounts:');
+            debugPrint('   subtotal: ${bill['subtotal']}');
+            debugPrint('   discount_total: ${bill['discount_total']}');
+            debugPrint(
+              '   service_charge_total: ${bill['service_charge_total']}',
+            );
+            debugPrint('   tax_total: ${bill['tax_total']}');
+            debugPrint('   grand_total: ${bill['grand_total']}');
 
             // Convert bill data to SplitBillModel format
             return SplitBillModel(
@@ -1891,10 +1945,13 @@ class _OrdersPageState extends State<OrdersPage> {
         ).timeout(const Duration(seconds: 25));
 
         if (imageData != null) {
-          ok = await _sendToKitchenPrinter(
-            matchingPrinter,
-            _imageToRawBytes(imageData),
+          final raw = _imageToRawBytes(
+            imageData,
+            widthPx: _pxForPaper(matchingPrinter.paperWidth),
           );
+          if (raw.isNotEmpty) {
+            ok = await _sendToKitchenPrinter(matchingPrinter, raw);
+          }
         }
       } catch (e) {
         debugPrint('❌ [RESUME] Error: $e');
@@ -3381,10 +3438,19 @@ class _OrdersPageState extends State<OrdersPage> {
         debugPrint(
           '📋 [CHECKER SEND] Sending image to printer ${targetPrinter.name} (Print $printCount/$selectedPrintCount)...',
         );
-        final success = await _sendToKitchenPrinter(
-          targetPrinter,
-          _imageToRawBytes(imageData),
+        final raw = _imageToRawBytes(
+          imageData,
+          widthPx: _pxForPaper(targetPrinter.paperWidth),
         );
+
+        if (raw.isEmpty) {
+          debugPrint('❌ [CHECKER] Raster kosong, fallback ke text');
+          final data = _textToPrinterBytes(checkerText);
+          if (await _sendToKitchenPrinter(targetPrinter, data)) successCount++;
+          continue;
+        }
+
+        final success = await _sendToKitchenPrinter(targetPrinter, raw);
 
         if (success) {
           successCount++;
@@ -3524,26 +3590,37 @@ class _OrdersPageState extends State<OrdersPage> {
         '📋 [KITCHEN] PHASE 1 complete: ${itemsToProcess.length} items ready',
       );
 
-      // PHASE 2: convert semua gambar PARALEL
-      debugPrint(
-        '🖼️ [KITCHEN] Converting ${itemsToProcess.length} images in parallel...',
-      );
-      await Future.wait(
-        itemsToProcess.map((d) async {
-          final printer = d['matchingPrinter'] as PrinterConfig;
-          try {
-            final imgData = await ImagePrinterService.convertCheckerToImage(
-              checkerText: d['checkerReceipt'] as String,
-              paperWidthMm: double.parse(printer.paperWidth),
-              dpiScale: 1.5,
-            ).timeout(const Duration(seconds: 10), onTimeout: () => null);
-            d['bytes'] = imgData == null ? null : _imageToRawBytes(imgData);
-          } catch (e) {
-            debugPrint('❌ [KITCHEN ITEM ${d['itemIndex']}] convert error: $e');
-            d['bytes'] = null;
-          }
-        }),
-      );
+      // PHASE 2: convert gambar, dibatasi 3 sekaligus
+      debugPrint('🖼️ [KITCHEN] Converting ${itemsToProcess.length} images...');
+      const concurrency = 3;
+      for (var i = 0; i < itemsToProcess.length; i += concurrency) {
+        final slice = itemsToProcess.skip(i).take(concurrency).toList();
+        await Future.wait(
+          slice.map((d) async {
+            final printer = d['matchingPrinter'] as PrinterConfig;
+            try {
+              final imgData = await ImagePrinterService.convertCheckerToImage(
+                checkerText: d['checkerReceipt'] as String,
+                paperWidthMm: double.parse(printer.paperWidth),
+                dpiScale: 1.5,
+              ).timeout(const Duration(seconds: 25), onTimeout: () => null);
+
+              final raw = imgData == null
+                  ? null
+                  : _imageToRawBytes(
+                      imgData,
+                      widthPx: _pxForPaper(printer.paperWidth),
+                    );
+              d['bytes'] = (raw == null || raw.isEmpty) ? null : raw;
+            } catch (e) {
+              debugPrint(
+                '❌ [KITCHEN ITEM ${d['itemIndex']}] convert error: $e',
+              );
+              d['bytes'] = null;
+            }
+          }),
+        );
+      }
 
       // PHASE 3: kelompokkan per printer, tiap printer 1 koneksi
       final Map<String, List<Map<String, dynamic>>> byPrinter = {};
@@ -3566,29 +3643,25 @@ class _OrdersPageState extends State<OrdersPage> {
               'item_number': d['itemIndex'],
             });
           }
-          if (ready.isEmpty) return;
 
-          bool ok = false;
-          for (int attempt = 0; attempt < maxRetries && !ok; attempt++) {
-            if (attempt > 0) {
-              await Future.delayed(const Duration(milliseconds: 800));
-            }
-            ok = await _sendBatchToPrinter(
+          var pending = List<Map<String, dynamic>>.from(ready);
+          for (int attempt = 0; attempt < 4 && pending.isNotEmpty; attempt++) {
+            if (attempt > 0)
+              await Future.delayed(const Duration(milliseconds: 1500));
+            final n = await _sendJobsToPrinter(
               printer,
-              ready.map((d) => d['bytes'] as List<int>).toList(),
+              pending.map((d) => d['bytes'] as List<int>).toList(),
             );
+            totalPrinted += n;
+            pending = pending.sublist(n); // hanya sisanya yang diulang
           }
 
-          if (ok) {
-            totalPrinted += ready.length;
-          } else {
-            for (final d in ready) {
-              totalFailed++;
-              failedThisRun.add({
-                ...Map<String, dynamic>.from(d['item'] as Map),
-                'item_number': d['itemIndex'],
-              });
-            }
+          for (final d in pending) {
+            totalFailed++;
+            failedThisRun.add({
+              ...Map<String, dynamic>.from(d['item'] as Map),
+              'item_number': d['itemIndex'],
+            });
           }
         }),
       );
@@ -3603,6 +3676,13 @@ class _OrdersPageState extends State<OrdersPage> {
       debugPrint(
         '🎯 [KITCHEN END] ============================================',
       );
+
+      if (totalPrinted + totalSkipped + totalFailed != itemsList.length) {
+        debugPrint(
+          '⚠️ [KITCHEN] Mismatch: printed=$totalPrinted skipped=$totalSkipped '
+          'failed=$totalFailed total=${itemsList.length}',
+        );
+      }
 
       // ===== AUTO RETRY item yang gagal =====
       if (failedThisRun.isNotEmpty) {
@@ -3641,9 +3721,6 @@ class _OrdersPageState extends State<OrdersPage> {
       debugPrint('❌ [KITCHEN ERROR] Stack: ${StackTrace.current}');
     }
   }
-
-  Future<bool> _sendToKitchenPrinter(PrinterConfig printer, List<int> data) =>
-      _sendBatchToPrinter(printer, [data]);
 
   Future<List<int>> _textToPrinterBytesWithImage(String text) async {
     final List<int> bytes = [];
@@ -3774,58 +3851,65 @@ class _OrdersPageState extends State<OrdersPage> {
     return bytes;
   }
 
-  /// Convert image bytes to raw printer bytes for thermal printer
-  /// Image will be converted to monochrome bitmap and sent with proper formatting
-  List<int> _imageToRawBytes(Uint8List imageData) {
-    final List<int> bytes = [0x1B, 0x40]; // ESC @ : reset printer tiap job
+  int _pxForPaper(String mm) => (double.tryParse(mm) ?? 80) <= 58 ? 384 : 576;
+
+  List<int> _imageToRawBytes(Uint8List imageData, {int widthPx = 576}) {
     try {
-      // Decode the PNG image first
+      // Decode PNG
       final image = img.decodeImage(imageData);
-      if (image == null) {
+      if (image == null || image.width == 0 || image.height == 0) {
         debugPrint('❌ [IMAGE BYTES] Failed to decode image');
-        return bytes;
+        return const [];
       }
 
       debugPrint(
         '🖼️ [IMAGE BYTES] Decoded image: ${image.width}x${image.height}',
       );
 
-      // Resize to fit printer width (80mm = 576px @ 180 DPI)
+      // Resize ke lebar kertas (80mm = 576px, 58mm = 384px)
+      final newHeight = (image.height * widthPx ~/ image.width);
+      if (newHeight <= 0) {
+        debugPrint('❌ [IMAGE BYTES] Invalid resized height');
+        return const [];
+      }
+
       final resized = img.copyResize(
         image,
-        width: 576,
-        height: (image.height * 576 ~/ image.width),
+        width: widthPx,
+        height: newHeight,
         interpolation: img.Interpolation.linear,
       );
 
-      // Convert to grayscale
+      // Grayscale -> monochrome
       final grayscale = img.grayscale(resized);
-
-      // Convert to monochrome with threshold
       final monochrome = _thresholdToMonochrome(grayscale);
 
-      // Convert to ESC/POS raster format
+      // Raster ESC/POS
       final rasterCommands = _rasterImageToESCPOS(monochrome);
-      bytes.addAll(rasterCommands);
-
-      // Add line feeds for spacing
-      for (int i = 0; i < 10; i++) {
-        bytes.add(0x0D); // CR
-        bytes.add(0x0A); // LF
+      if (rasterCommands.isEmpty) {
+        debugPrint('❌ [IMAGE BYTES] Raster commands empty');
+        return const [];
       }
 
-      // Add paper cut command
-      bytes.addAll([0x1D, 0x56, 0x00]); // GS V 0 - full cut
+      final List<int> bytes = [0x1B, 0x40]; // ESC @ : reset printer tiap job
+      bytes.addAll(rasterCommands);
 
-      debugPrint('�️ [IMAGE BYTES] Prepared ${bytes.length} bytes for printer');
+      // Feed sebelum potong
+      bytes.addAll([0x1B, 0x64, 0x04]); // ESC d 4 : feed 4 baris
+
+      // Full cut
+      bytes.addAll([0x1D, 0x56, 0x00]); // GS V 0
+
+      debugPrint(
+        '🖼️ [IMAGE BYTES] Prepared ${bytes.length} bytes for printer',
+      );
+      return bytes;
     } catch (e) {
       debugPrint('❌ [IMAGE BYTES] Error preparing image bytes: $e');
+      return const [];
     }
-
-    return bytes;
   }
 
-  /// Convert grayscale image to monochrome with threshold
   img.Image _thresholdToMonochrome(img.Image image) {
     final width = image.width;
     final height = image.height;
@@ -3843,37 +3927,38 @@ class _OrdersPageState extends State<OrdersPage> {
     return output;
   }
 
-  /// Convert monochrome image to ESC/POS raster commands
   List<int> _rasterImageToESCPOS(img.Image image) {
-    List<int> commands = [];
+    final List<int> commands = [];
     final width = image.width;
     final height = image.height;
-
     final widthBytes = (width + 7) ~/ 8;
     final xL = widthBytes & 0xFF;
     final xH = (widthBytes >> 8) & 0xFF;
-    final yL = height & 0xFF;
-    final yH = (height >> 8) & 0xFF;
 
-    // GS v 0 - Raster image (mode 0 = normal)
-    commands.addAll([0x1D, 0x76, 0x30, 0x00]);
-    commands.addAll([xL, xH, yL, yH]);
+    const bandHeight = 128; // aman untuk buffer printer murah
 
-    // Convert image to bitmap (1 bit per pixel)
-    for (int y = 0; y < height; y++) {
-      for (int xByte = 0; xByte < widthBytes; xByte++) {
-        int byte = 0;
-        for (int bit = 0; bit < 8; bit++) {
-          final x = xByte * 8 + bit;
-          if (x < width) {
-            final pixel = image.getPixelSafe(x, y);
-            final isBlack = pixel.r < 128;
-            if (isBlack) {
-              byte |= (0x80 >> bit);
+    for (int startY = 0; startY < height; startY += bandHeight) {
+      final bandH = (startY + bandHeight > height)
+          ? height - startY
+          : bandHeight;
+      final yL = bandH & 0xFF;
+      final yH = (bandH >> 8) & 0xFF;
+
+      // GS v 0 - raster bit image (mode 0 = normal)
+      commands.addAll([0x1D, 0x76, 0x30, 0x00, xL, xH, yL, yH]);
+
+      for (int y = startY; y < startY + bandH; y++) {
+        for (int xByte = 0; xByte < widthBytes; xByte++) {
+          int byte = 0;
+          for (int bit = 0; bit < 8; bit++) {
+            final x = xByte * 8 + bit;
+            if (x < width) {
+              final pixel = image.getPixelSafe(x, y);
+              if (pixel.r < 128) byte |= (0x80 >> bit);
             }
           }
+          commands.add(byte);
         }
-        commands.add(byte);
       }
     }
 
